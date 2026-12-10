@@ -24,6 +24,16 @@ set(BYTEON_CORE_SOURCES
     src/core/SingleInstance.cpp
     src/core/StartupManager.cpp
     src/monitoring/MonitoringEngine.cpp
+    src/theme/ThemeTypes.cpp
+    src/theme/BuiltinThemes.cpp
+    src/theme/ThemeEngine.cpp
+    src/typography/TypographyTypes.cpp
+    src/typography/TypographyEngine.cpp
+    src/graphics/D2DContext.cpp
+    src/graphics/VectorIcons.cpp
+    src/graphics/GraphRenderer.cpp
+    src/interaction/HoverEngine.cpp
+    src/interaction/TooltipWindow.cpp
 )
 
 add_library(byteon_core STATIC ${BYTEON_CORE_SOURCES})
