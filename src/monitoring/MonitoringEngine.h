@@ -19,6 +19,8 @@ class GpuMonitor;
 class NetworkMonitor;
 class StorageMonitor;
 class BatteryMonitor;
+class ProcessMonitor;
+class PowerMonitor;
 
 struct MonitoringSettings {
     int refreshIntervalMs = 1000;
@@ -28,6 +30,8 @@ struct MonitoringSettings {
     bool enableNetwork = true;
     bool enableStorage = true;
     bool enableBattery = true;
+    bool enableProcesses = true;
+    bool enablePower = true;
     std::string selectedNetworkAdapterId = "auto";
 };
 
@@ -87,6 +91,8 @@ private:
     std::unique_ptr<NetworkMonitor> netMon_;
     std::unique_ptr<StorageMonitor> storMon_;
     std::unique_ptr<BatteryMonitor> batMon_;
+    std::unique_ptr<ProcessMonitor> procMon_;
+    std::unique_ptr<PowerMonitor> powMon_;
 };
 
 } // namespace byteon

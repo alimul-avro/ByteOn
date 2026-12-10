@@ -5,6 +5,8 @@
 #include "NetworkMonitor.h"
 #include "StorageMonitor.h"
 #include "BatteryMonitor.h"
+#include "ProcessMonitor.h"
+#include "PowerMonitor.h"
 #include "../core/Logger.h"
 
 #ifndef NOMINMAX
@@ -21,7 +23,9 @@ MonitoringEngine::MonitoringEngine()
       gpuMon_(std::make_unique<GpuMonitor>()),
       netMon_(std::make_unique<NetworkMonitor>()),
       storMon_(std::make_unique<StorageMonitor>()),
-      batMon_(std::make_unique<BatteryMonitor>()) {
+      batMon_(std::make_unique<BatteryMonitor>()),
+      procMon_(std::make_unique<ProcessMonitor>()),
+      powMon_(std::make_unique<PowerMonitor>()) {
     latest_ = std::make_shared<SystemSnapshot>();
 }
 
@@ -120,6 +124,8 @@ void MonitoringEngine::CollectTick() {
         gpuMon_->Reinit();
         netMon_->Reinit();
         storMon_->Reinit();
+        procMon_->Reinit();
+        powMon_->Reinit();
     }
 
     MonitoringSettings cfg;
@@ -138,6 +144,11 @@ void MonitoringEngine::CollectTick() {
     if (cfg.enableNetwork) netMon_->Sample(snap->network, cfg.selectedNetworkAdapterId);
     if (cfg.enableStorage) storMon_->Sample(snap->storage);
     if (cfg.enableBattery) batMon_->Sample(snap->battery);
+    if (cfg.enablePower) {
+        powMon_->Sample(snap->power, snap->gpu, snap->battery);
+        snap->cpu.packagePowerWatts = snap->power.cpuPackageWatts;
+    }
+    if (cfg.enableProcesses) procMon_->Sample(snap->processes);
 
     {
         std::lock_guard<std::mutex> lock(stateMutex_);
@@ -150,6 +161,9 @@ void MonitoringEngine::CollectTick() {
         history_.netUpKbps.Push(static_cast<float>(snap->network.upBytesPerSec / 1024.0));
         history_.diskActivePct.Push(static_cast<float>(snap->storage.activeTimePct));
         history_.batteryPct.Push(static_cast<float>(snap->battery.present ? snap->battery.percentage : 0.0));
+        history_.cpuPowerW.Push(static_cast<float>(snap->power.cpuPackageWatts.value_or(0.0)));
+        history_.gpuPowerW.Push(static_cast<float>(snap->power.gpuWatts.value_or(0.0)));
+        history_.totalPowerW.Push(static_cast<float>(snap->power.totalSystemWatts.value_or(0.0)));
         snap->history = history_;
         latest_ = snap;
     }

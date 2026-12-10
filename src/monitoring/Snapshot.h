@@ -19,6 +19,7 @@ struct CpuSnapshot {
     double frequencyMhz = 0.0;
     double baseFrequencyMhz = 0.0;
     std::optional<double> temperatureC;
+    std::optional<double> packagePowerWatts;
     std::vector<double> perCorePct;
     std::vector<double> perCoreMhz;
 };
@@ -44,6 +45,8 @@ struct GpuDeviceSnapshot {
     std::optional<double> temperatureC;
     std::optional<double> coreClockMhz;
     std::optional<double> memoryClockMhz;
+    std::optional<double> powerWatts;
+    std::optional<double> powerLimitWatts;
     bool isSoftwareAdapter = false;
 };
 
@@ -145,6 +148,45 @@ struct BatterySnapshot {
     std::vector<BatteryEventRecord> recentEvents;
 };
 
+struct ProcessEntry {
+    uint32_t pid = 0;
+    std::wstring name;
+    std::wstring exePath;
+    double cpuPct = 0.0;
+    uint64_t workingSetBytes = 0;
+    uint64_t privateBytes = 0;
+    double ioReadBytesPerSec = 0.0;
+    double ioWriteBytesPerSec = 0.0;
+    uint32_t threadCount = 0;
+};
+
+struct ProcessSnapshot {
+    uint32_t totalProcesses = 0;
+    uint32_t totalThreads = 0;
+    std::vector<ProcessEntry> processes;
+};
+
+struct PowerRailReading {
+    std::wstring name;
+    double watts = 0.0;
+    std::wstring source;
+};
+
+struct PowerSnapshot {
+    std::optional<double> cpuPackageWatts;
+    std::optional<double> cpuCoresWatts;
+    std::optional<double> igpuWatts;
+    std::optional<double> dramWatts;
+    std::optional<double> gpuWatts;
+    std::optional<double> gpuPowerLimitWatts;
+    std::optional<double> acpiPlatformWatts;
+    std::optional<double> batteryDischargeWatts;
+    std::optional<double> totalSystemWatts;
+    std::wstring totalSourceLabel;
+    double sessionEnergyWh = 0.0;
+    std::vector<PowerRailReading> rails;
+};
+
 struct MetricHistory {
     RingBuffer<float, kHistoryCapacity> cpuPct;
     RingBuffer<float, kHistoryCapacity> ramPct;
@@ -153,6 +195,9 @@ struct MetricHistory {
     RingBuffer<float, kHistoryCapacity> netUpKbps;
     RingBuffer<float, kHistoryCapacity> diskActivePct;
     RingBuffer<float, kHistoryCapacity> batteryPct;
+    RingBuffer<float, kHistoryCapacity> cpuPowerW;
+    RingBuffer<float, kHistoryCapacity> gpuPowerW;
+    RingBuffer<float, kHistoryCapacity> totalPowerW;
 };
 
 struct SystemSnapshot {
@@ -164,6 +209,8 @@ struct SystemSnapshot {
     NetworkSnapshot network;
     StorageSnapshot storage;
     BatterySnapshot battery;
+    ProcessSnapshot processes;
+    PowerSnapshot power;
     MetricHistory history;
 };
 

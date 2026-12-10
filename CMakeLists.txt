@@ -31,6 +31,8 @@ set(BYTEON_CORE_SOURCES
     src/monitoring/StorageMonitor.cpp
     src/monitoring/BatteryHistoryStore.cpp
     src/monitoring/BatteryMonitor.cpp
+    src/monitoring/ProcessMonitor.cpp
+    src/monitoring/PowerMonitor.cpp
     src/theme/ThemeTypes.cpp
     src/theme/BuiltinThemes.cpp
     src/theme/ThemeEngine.cpp
@@ -49,6 +51,7 @@ set(BYTEON_CORE_SOURCES
     src/dashboard/UiToolkit.cpp
     src/dashboard/DashboardPagesHardware.cpp
     src/dashboard/DashboardPagesCustom.cpp
+    src/dashboard/DashboardPagesTaskPower.cpp
     src/dashboard/DashboardWindow.cpp
     src/floating/FloatingMonitorWindow.cpp
     src/tray/TrayIconManager.cpp

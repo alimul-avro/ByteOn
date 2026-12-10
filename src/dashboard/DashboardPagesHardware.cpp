@@ -81,6 +81,8 @@ float DashboardPages::RenderActivePage(
     case DashboardPage::Network:  bottomY = RenderNetwork(rt, x, y, w, state, input); break;
     case DashboardPage::Storage:  bottomY = RenderStorage(rt, x, y, w, state, input); break;
     case DashboardPage::Battery:  bottomY = RenderBattery(rt, x, y, w, state, input); break;
+    case DashboardPage::Processes: bottomY = RenderProcesses(rt, x, y, w, state, input); break;
+    case DashboardPage::Power:    bottomY = RenderPower(rt, x, y, w, state, input); break;
     case DashboardPage::Taskbar:  bottomY = RenderTaskbar(rt, x, y, w, state, input); break;
     case DashboardPage::Floating: bottomY = RenderFloating(rt, x, y, w, state, input); break;
     case DashboardPage::Themes:   bottomY = RenderThemes(rt, x, y, w, state, input); break;
@@ -137,6 +139,7 @@ float DashboardPages::RenderOverview(ID2D1RenderTarget* rt, float x, float y, fl
     std::wstring cpuSub = s.cpu.modelName;
     if (s.cpu.frequencyMhz > 0) cpuSub += L" · " + FormatFrequencyMhz(s.cpu.frequencyMhz);
     if (s.cpu.temperatureC) cpuSub += L" · " + FormatTempC(*s.cpu.temperatureC);
+    if (s.cpu.packagePowerWatts) cpuSub += L" · " + FormatWatts(*s.cpu.packagePowerWatts, 1);
 
     DrawMetricCard(rt, D2D1::RectF(x, curY, x + cardW, curY + cardH),
         MetricKind::Cpu, L"CPU", FormatPercent(s.cpu.utilizationPct, 1), cpuSub,
@@ -153,6 +156,9 @@ float DashboardPages::RenderOverview(ID2D1RenderTarget* rt, float x, float y, fl
     std::wstring gpuSub = gpu ? gpu->name : L"No hardware GPU detected";
     if (gpu && gpu->dedicatedTotalBytes > 0) {
         gpuSub += L" · " + FormatBytes(gpu->dedicatedUsedBytes, 1) + L"/" + FormatBytes(gpu->dedicatedTotalBytes, 1);
+    }
+    if (gpu && gpu->powerWatts) {
+        gpuSub += L" · " + FormatWatts(*gpu->powerWatts, 1);
     }
     DrawMetricCard(rt, D2D1::RectF(x, curY, x + cardW, curY + cardH),
         MetricKind::Gpu, L"GPU", gpuHero, gpuSub,
@@ -213,7 +219,8 @@ float DashboardPages::RenderCpu(ID2D1RenderTarget* rt, float x, float y, float w
     std::wstring meta = L"Clock: " + (c.frequencyMhz > 0 ? FormatFrequencyMhz(c.frequencyMhz) : L"N/A") +
         L" (Base " + FormatFrequencyMhz(c.baseFrequencyMhz) + L")   •   Temp: " +
         (c.temperatureC ? FormatTempC(*c.temperatureC) : L"N/A (ACPI sensor not exposed)") +
-        L"   •   " + std::to_wstring(c.physicalCores) + L" Cores / " + std::to_wstring(c.logicalCores) + L" Threads";
+        L"   •   Power: " + (c.packagePowerWatts ? FormatWatts(*c.packagePowerWatts, 1) : L"N/A") +
+        L"   •   " + std::to_wstring(c.physicalCores) + L"C/" + std::to_wstring(c.logicalCores) + L"T";
     UiToolkit::DrawLabel(rt, meta, D2D1::RectF(x + 18, curY + 50, x + w - 18, curY + 72),
         st.activeTheme.palette.secondaryText, ds, 9.5f, 400);
 
@@ -320,8 +327,9 @@ float DashboardPages::RenderGpu(ID2D1RenderTarget* rt, float x, float y, float w
         st.activeTheme.palette.gpuGraph, ds, 22.0f, 700);
 
     std::wstring info = L"Temp: " + (dev.temperatureC ? FormatTempC(*dev.temperatureC) : L"N/A") +
-        L"   •   Core Clock: " + (dev.coreClockMhz ? FormatFrequencyMhz(*dev.coreClockMhz) : L"N/A") +
-        L"   •   Mem Clock: " + (dev.memoryClockMhz ? FormatFrequencyMhz(*dev.memoryClockMhz) : L"N/A");
+        L"   •   Power: " + (dev.powerWatts ? FormatWatts(*dev.powerWatts, 1) : (dev.powerLimitWatts ? (L"N/A (Limit " + FormatWatts(*dev.powerLimitWatts, 0) + L")") : L"N/A")) +
+        L"   •   Core: " + (dev.coreClockMhz ? FormatFrequencyMhz(*dev.coreClockMhz) : L"N/A") +
+        L"   •   Mem: " + (dev.memoryClockMhz ? FormatFrequencyMhz(*dev.memoryClockMhz) : L"N/A");
     UiToolkit::DrawLabel(rt, info, D2D1::RectF(x + 18, curY + 78, x + w - 18, curY + 98),
         st.activeTheme.palette.secondaryText, ds, 9.5f, 400);
 

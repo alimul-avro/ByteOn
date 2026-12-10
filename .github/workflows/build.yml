@@ -1,0 +1,95 @@
+name: Build & Package ByteOn (Windows x64)
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-x64:
+    name: Build, Test & Package (x64)
+    runs-on: windows-2022
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure MSVC x64 toolchain
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Configure CMake (Ninja Release)
+        run: cmake -B build -S . -G Ninja -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build ByteOn binaries & tests
+        run: cmake --build build --parallel
+
+      - name: Run automated test suite
+        run: .\build\ByteOnTests.exe
+
+      - name: Stage portable & installer packages
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $distDir = "dist"
+          $stageDir = "$distDir/ByteOn-x64"
+          $portableStage = "build/portable_stage"
+          $setupStage = "build/setup_stage"
+
+          New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
+          Copy-Item "build/ByteOn.exe" $stageDir
+          Copy-Item "LICENSE" $stageDir
+          Copy-Item "THIRD_PARTY_NOTICES.md" $stageDir
+          Copy-Item "README.md" $stageDir
+          Copy-Item -Recurse "branding" "$stageDir/branding"
+
+          if (Test-Path $portableStage) { Remove-Item -Recurse -Force $portableStage }
+          Copy-Item -Recurse $stageDir $portableStage
+          "portable" | Set-Content "$portableStage/portable.flag" -Encoding ASCII
+          $zipPath = "$distDir/ByteOn-1.0.0-win64-portable.zip"
+          if (Test-Path $zipPath) { Remove-Item -Force $zipPath }
+          Compress-Archive -Path "$portableStage/*" -DestinationPath $zipPath -CompressionLevel Optimal
+
+          if (Test-Path $setupStage) { Remove-Item -Recurse -Force $setupStage }
+          Copy-Item -Recurse $stageDir $setupStage
+          Copy-Item "build/ByteOnUninstall.exe" $setupStage
+          .\build\ByteOnPacker.exe $setupStage "build/payload.bin"
+          if ($LASTEXITCODE -ne 0) { throw "ByteOnPacker failed" }
+
+          cmake -B build -S . -G Ninja -DCMAKE_BUILD_TYPE=Release -DBYTEON_BUILD_SETUP=ON
+          cmake --build build --target ByteOnSetup --parallel
+          Copy-Item "build/ByteOnSetup.exe" "$distDir/ByteOn-1.0.0-win64-setup.exe" -Force
+
+          $hashes = @(
+            (Get-FileHash "$distDir/ByteOn-1.0.0-win64-portable.zip" -Algorithm SHA256),
+            (Get-FileHash "$distDir/ByteOn-1.0.0-win64-setup.exe" -Algorithm SHA256),
+            (Get-FileHash "$stageDir/ByteOn.exe" -Algorithm SHA256)
+          ) | ForEach-Object { "{0}  {1}" -f $_.Hash.ToLowerInvariant(), (Split-Path -Leaf $_.Path) }
+          $hashes | Set-Content "$distDir/SHA256SUMS.txt" -Encoding ASCII
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ByteOn-win64-dist
+          path: |
+            dist/ByteOn-*-win64-portable.zip
+            dist/ByteOn-*-win64-setup.exe
+            dist/SHA256SUMS.txt
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/ByteOn-*-win64-portable.zip
+            dist/ByteOn-*-win64-setup.exe
+            dist/SHA256SUMS.txt
+          generate_release_notes: true

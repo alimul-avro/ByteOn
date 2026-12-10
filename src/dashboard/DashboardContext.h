@@ -2,6 +2,7 @@
 
 #include "../config/ConfigModel.h"
 #include "../config/ProfileManager.h"
+#include "../monitoring/ProcessMonitor.h"
 #include "../monitoring/Snapshot.h"
 #include "../theme/ThemeEngine.h"
 #include "../typography/TypographyTypes.h"
@@ -22,6 +23,8 @@ enum class DashboardPage : uint8_t {
     Network,
     Storage,
     Battery,
+    Processes,
+    Power,
     Taskbar,
     Floating,
     Themes,
@@ -52,6 +55,11 @@ struct DashboardState {
     ThemeDefinition draftTheme;
     bool hasDraftTheme = false;
     std::wstring statusBanner;
+
+    ProcessSortBy processSortBy = ProcessSortBy::Cpu;
+    bool processSortDesc = true;
+    int processFilterMode = 0; // 0 = All, 1 = Active CPU (>0.1%), 2 = High Memory (>100 MB)
+    uint32_t selectedProcessPid = 0;
 
     AppConfig* config = nullptr;
     ThemeEngine* themeEngine = nullptr;

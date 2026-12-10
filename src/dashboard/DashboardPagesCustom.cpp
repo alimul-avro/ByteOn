@@ -920,7 +920,7 @@ float DashboardPages::RenderSettings(ID2D1RenderTarget* rt, float x, float y, fl
     }
 
     if (st.settingsTab == SettingsSubTab::Monitoring) {
-        D2D1_RECT_F card = D2D1::RectF(x, curY, x + w, curY + 260.0f);
+        D2D1_RECT_F card = D2D1::RectF(x, curY, x + w, curY + 328.0f);
         UiToolkit::DrawCard(rt, card, st.activeTheme);
         float my = curY + 14.0f;
         auto& m = st.config->monitoring;
@@ -935,8 +935,10 @@ float DashboardPages::RenderSettings(ID2D1RenderTarget* rt, float x, float y, fl
         if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 16, my, x + w - 16, my + 32), L"Monitor RAM", L"", m.enableRam, st.activeTheme, st.config->typography, in)) changed(); my += 34.0f;
         if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 16, my, x + w - 16, my + 32), L"Monitor GPU", L"", m.enableGpu, st.activeTheme, st.config->typography, in)) changed(); my += 34.0f;
         if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 16, my, x + w - 16, my + 32), L"Monitor Network", L"", m.enableNetwork, st.activeTheme, st.config->typography, in)) changed(); my += 34.0f;
-        if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 16, my, x + w - 16, my + 32), L"Monitor Storage", L"", m.enableStorage, st.activeTheme, st.config->typography, in)) changed();
-        return curY + 260.0f;
+        if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 16, my, x + w - 16, my + 32), L"Monitor Storage", L"", m.enableStorage, st.activeTheme, st.config->typography, in)) changed(); my += 34.0f;
+        if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 16, my, x + w - 16, my + 32), L"Monitor Processes (Task Manager)", L"", m.enableProcesses, st.activeTheme, st.config->typography, in)) changed(); my += 34.0f;
+        if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 16, my, x + w - 16, my + 32), L"Monitor Power Consumption (RAPL / NVML)", L"", m.enablePower, st.activeTheme, st.config->typography, in)) changed();
+        return curY + 328.0f;
     }
 
     // Advanced tab

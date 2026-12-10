@@ -43,5 +43,6 @@ std::wstring FormatPercent(double pct, int decimals = 0);
 std::wstring FormatDuration(int64_t seconds);
 std::wstring FormatFrequencyMhz(double mhz);
 std::wstring FormatTempC(double celsius);
+std::wstring FormatWatts(double watts, int decimals = 1);
 
 } // namespace byteon

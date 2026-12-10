@@ -4,6 +4,8 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <pdh.h>
+#include <pdhmsg.h>
 #include <powerbase.h>
 #include <winternl.h>
 #include <wbemidl.h>
@@ -46,6 +48,9 @@ struct CpuMonitor::WmiState {
     bool available = false;
     bool comOwned = false;
     Microsoft::WRL::ComPtr<IWbemServices> svc;
+    PDH_HQUERY thermalQuery = nullptr;
+    PDH_HCOUNTER thermalCounter = nullptr;
+    bool thermalInit = false;
 };
 
 CpuMonitor::CpuMonitor() : wmi_(new WmiState()) {
@@ -60,6 +65,12 @@ CpuMonitor::~CpuMonitor() {
 
 void CpuMonitor::ShutdownWmi() {
     if (!wmi_) return;
+    if (wmi_->thermalQuery) {
+        PdhCloseQuery(wmi_->thermalQuery);
+        wmi_->thermalQuery = nullptr;
+    }
+    wmi_->thermalCounter = nullptr;
+    wmi_->thermalInit = false;
     wmi_->svc.Reset();
     if (wmi_->comOwned) {
         CoUninitialize();
@@ -183,6 +194,44 @@ std::optional<double> CpuMonitor::QueryAcpiTemperatureC() {
     return bestCelsius;
 }
 
+std::optional<double> CpuMonitor::QueryPdhThermalZoneC() {
+    if (!wmi_) return std::nullopt;
+    if (!wmi_->thermalInit) {
+        wmi_->thermalInit = true;
+        if (PdhOpenQueryW(nullptr, 0, &wmi_->thermalQuery) == ERROR_SUCCESS) {
+            if (PdhAddEnglishCounterW(wmi_->thermalQuery, L"\\Thermal Zone Information(*)\\Temperature", 0, &wmi_->thermalCounter) != ERROR_SUCCESS) {
+                PdhCloseQuery(wmi_->thermalQuery);
+                wmi_->thermalQuery = nullptr;
+                wmi_->thermalCounter = nullptr;
+            }
+        }
+    }
+    if (!wmi_->thermalQuery || !wmi_->thermalCounter) return std::nullopt;
+    if (PdhCollectQueryData(wmi_->thermalQuery) != ERROR_SUCCESS) return std::nullopt;
+
+    DWORD bufSize = 0, itemCount = 0;
+    if (PdhGetFormattedCounterArrayW(wmi_->thermalCounter, PDH_FMT_DOUBLE, &bufSize, &itemCount, nullptr) != PDH_MORE_DATA || bufSize == 0) {
+        return std::nullopt;
+    }
+    std::vector<wchar_t> buf((bufSize / sizeof(wchar_t)) + 2);
+    auto* items = reinterpret_cast<PDH_FMT_COUNTERVALUE_ITEM_W*>(buf.data());
+    if (PdhGetFormattedCounterArrayW(wmi_->thermalCounter, PDH_FMT_DOUBLE, &bufSize, &itemCount, items) != ERROR_SUCCESS) {
+        return std::nullopt;
+    }
+    double bestC = -1000.0;
+    bool found = false;
+    for (DWORD i = 0; i < itemCount; ++i) {
+        if (items[i].FmtValue.CStatus != ERROR_SUCCESS) continue;
+        // PDH Thermal Zone Information Temperature is in Kelvin
+        double c = items[i].FmtValue.doubleValue - 273.15;
+        if (c > 0.0 && c < 130.0) {
+            bestC = std::max(bestC, c);
+            found = true;
+        }
+    }
+    return found ? std::optional<double>(bestC) : std::nullopt;
+}
+
 void CpuMonitor::Sample(CpuSnapshot& out) {
     out.modelName = modelName_;
     out.physicalCores = physicalCores_;
@@ -263,9 +312,12 @@ void CpuMonitor::Sample(CpuSnapshot& out) {
         }
     }
 
-    // 4. Optional WMI ACPI Temperature (throttled to every ~2 ticks, never fabricated)
+    // 4. Optional WMI / PDH Thermal Zone Temperature (throttled to every ~2 ticks, never fabricated)
     if (tempPollCooldown_ <= 0) {
         cachedTempC_ = QueryAcpiTemperatureC();
+        if (!cachedTempC_) {
+            cachedTempC_ = QueryPdhThermalZoneC();
+        }
         tempPollCooldown_ = 2;
     } else {
         --tempPollCooldown_;

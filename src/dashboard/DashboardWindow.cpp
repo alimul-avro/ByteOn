@@ -19,18 +19,20 @@ struct NavItemDef {
 };
 
 constexpr NavItemDef kNavItems[] = {
-    {DashboardPage::Overview, NavIconKind::Overview, L"Overview"},
-    {DashboardPage::Cpu,      NavIconKind::Cpu,      L"CPU"},
-    {DashboardPage::Memory,   NavIconKind::Memory,   L"Memory"},
-    {DashboardPage::Gpu,      NavIconKind::Gpu,      L"GPU"},
-    {DashboardPage::Network,  NavIconKind::Network,  L"Network"},
-    {DashboardPage::Storage,  NavIconKind::Storage,  L"Storage"},
-    {DashboardPage::Battery,  NavIconKind::Battery,  L"Battery"},
-    {DashboardPage::Taskbar,  NavIconKind::Taskbar,  L"Taskbar"},
-    {DashboardPage::Floating, NavIconKind::Floating, L"Floating Monitor"},
-    {DashboardPage::Themes,   NavIconKind::Themes,   L"Themes"},
-    {DashboardPage::Settings, NavIconKind::Settings, L"Settings"},
-    {DashboardPage::About,    NavIconKind::About,    L"About"}
+    {DashboardPage::Overview,  NavIconKind::Overview,  L"Overview"},
+    {DashboardPage::Cpu,       NavIconKind::Cpu,       L"CPU"},
+    {DashboardPage::Memory,    NavIconKind::Memory,    L"Memory"},
+    {DashboardPage::Gpu,       NavIconKind::Gpu,       L"GPU"},
+    {DashboardPage::Network,   NavIconKind::Network,   L"Network"},
+    {DashboardPage::Storage,   NavIconKind::Storage,   L"Storage"},
+    {DashboardPage::Battery,   NavIconKind::Battery,   L"Battery"},
+    {DashboardPage::Processes, NavIconKind::Processes, L"Processes"},
+    {DashboardPage::Power,     NavIconKind::Power,     L"Power"},
+    {DashboardPage::Taskbar,   NavIconKind::Taskbar,   L"Taskbar"},
+    {DashboardPage::Floating,  NavIconKind::Floating,  L"Floating Monitor"},
+    {DashboardPage::Themes,    NavIconKind::Themes,    L"Themes"},
+    {DashboardPage::Settings,  NavIconKind::Settings,  L"Settings"},
+    {DashboardPage::About,     NavIconKind::About,     L"About"}
 };
 } // namespace
 
@@ -183,14 +185,14 @@ void DashboardWindow::Render() {
     UiToolkit::DrawLabel(rt_.Get(), L"Every Byte. Every Detail.", D2D1::RectF(62, 36, sidebarW - 12, 54),
         th.palette.accent, ds, 7.6f, 600);
 
-    float ny = 68.0f;
+    float ny = 64.0f;
     for (const auto& item : kNavItems) {
         if (item.page == DashboardPage::Taskbar || item.page == DashboardPage::About) {
             br->SetColor(ToD2D(th.palette.border.WithOpacity(0.4f)));
             rt_->DrawLine(D2D1::Point2F(16, ny + 2), D2D1::Point2F(sidebarW - 16, ny + 2), br.Get(), 0.75f);
-            ny += 10.0f;
+            ny += 8.0f;
         }
-        D2D1_RECT_F itemRc = D2D1::RectF(10, ny, sidebarW - 10, ny + 34.0f);
+        D2D1_RECT_F itemRc = D2D1::RectF(10, ny, sidebarW - 10, ny + 30.0f);
         const bool active = (state_.activePage == item.page);
         const bool hov = !input_.consumed && input_.mouseX >= itemRc.left && input_.mouseX <= itemRc.right &&
                            input_.mouseY >= itemRc.top && input_.mouseY <= itemRc.bottom;
@@ -201,14 +203,14 @@ void DashboardWindow::Render() {
         if (active) {
             br->SetColor(ToD2D(th.palette.accent));
             rt_->FillRoundedRectangle(D2D1::RoundedRect(
-                D2D1::RectF(itemRc.left + 2, itemRc.top + 7, itemRc.left + 5.5f, itemRc.bottom - 7), 2.0f, 2.0f), br.Get());
+                D2D1::RectF(itemRc.left + 2, itemRc.top + 6, itemRc.left + 5.5f, itemRc.bottom - 6), 2.0f, 2.0f), br.Get());
         }
         VectorIcons::DrawNavIcon(rt_.Get(), item.icon,
-            D2D1::RectF(itemRc.left + 14, itemRc.top + 9, itemRc.left + 30, itemRc.top + 25),
+            D2D1::RectF(itemRc.left + 14, itemRc.top + 7, itemRc.left + 30, itemRc.top + 23),
             active ? th.palette.accent : th.palette.secondaryText);
         UiToolkit::DrawLabel(rt_.Get(), item.label,
             D2D1::RectF(itemRc.left + 38, itemRc.top, itemRc.right - 8, itemRc.bottom),
-            active ? th.palette.foreground : th.palette.secondaryText, ds, 9.6f, active ? 600 : 500);
+            active ? th.palette.foreground : th.palette.secondaryText, ds, 9.4f, active ? 600 : 500);
 
         if (hov && input_.mouseJustReleased) {
             state_.activePage = item.page;
@@ -216,7 +218,7 @@ void DashboardWindow::Render() {
             input_.openDropdownId = 0;
             input_.consumed = true;
         }
-        ny += 38.0f;
+        ny += 32.0f;
     }
 
     // 2. TOP HEADER BAR

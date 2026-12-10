@@ -241,6 +241,8 @@ JsonValue AppConfig::ToJson() const {
     mon.Set("enableNetwork", monitoring.enableNetwork);
     mon.Set("enableStorage", monitoring.enableStorage);
     mon.Set("enableBattery", monitoring.enableBattery);
+    mon.Set("enableProcesses", monitoring.enableProcesses);
+    mon.Set("enablePower", monitoring.enablePower);
     mon.Set("selectedNetworkAdapterId", monitoring.selectedNetworkAdapterId);
     v.Set("monitoring", std::move(mon));
 
@@ -271,6 +273,8 @@ AppConfig AppConfig::FromJson(const JsonValue& v) {
         if (mon.Has("enableNetwork")) c.monitoring.enableNetwork = mon.Get("enableNetwork").AsBool(true);
         if (mon.Has("enableStorage")) c.monitoring.enableStorage = mon.Get("enableStorage").AsBool(true);
         if (mon.Has("enableBattery")) c.monitoring.enableBattery = mon.Get("enableBattery").AsBool(true);
+        if (mon.Has("enableProcesses")) c.monitoring.enableProcesses = mon.Get("enableProcesses").AsBool(true);
+        if (mon.Has("enablePower")) c.monitoring.enablePower = mon.Get("enablePower").AsBool(true);
         if (mon.Has("selectedNetworkAdapterId")) c.monitoring.selectedNetworkAdapterId = mon.Get("selectedNetworkAdapterId").AsString("auto");
     }
 

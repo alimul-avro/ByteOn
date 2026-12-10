@@ -21,6 +21,8 @@ public:
     static float RenderNetwork(ID2D1RenderTarget* rt, float x, float y, float w, DashboardState& st, UiInputState& in);
     static float RenderStorage(ID2D1RenderTarget* rt, float x, float y, float w, DashboardState& st, UiInputState& in);
     static float RenderBattery(ID2D1RenderTarget* rt, float x, float y, float w, DashboardState& st, UiInputState& in);
+    static float RenderProcesses(ID2D1RenderTarget* rt, float x, float y, float w, DashboardState& st, UiInputState& in);
+    static float RenderPower(ID2D1RenderTarget* rt, float x, float y, float w, DashboardState& st, UiInputState& in);
 
     static float RenderTaskbar(ID2D1RenderTarget* rt, float x, float y, float w, DashboardState& st, UiInputState& in);
     static float RenderFloating(ID2D1RenderTarget* rt, float x, float y, float w, DashboardState& st, UiInputState& in);

@@ -18,6 +18,7 @@ public:
 private:
     void LoadStaticCpuInfo();
     std::optional<double> QueryAcpiTemperatureC();
+    std::optional<double> QueryPdhThermalZoneC();
     void ShutdownWmi();
 
     std::wstring modelName_ = L"Processor";

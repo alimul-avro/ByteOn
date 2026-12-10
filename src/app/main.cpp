@@ -32,11 +32,13 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
             else if (p == L"network") pageOverride = 4;
             else if (p == L"storage") pageOverride = 5;
             else if (p == L"battery") pageOverride = 6;
-            else if (p == L"taskbar") pageOverride = 7;
-            else if (p == L"floating") pageOverride = 8;
-            else if (p == L"themes") pageOverride = 9;
-            else if (p == L"settings") pageOverride = 10;
-            else if (p == L"about") pageOverride = 11;
+            else if (p == L"processes") pageOverride = 7;
+            else if (p == L"power") pageOverride = 8;
+            else if (p == L"taskbar") pageOverride = 9;
+            else if (p == L"floating") pageOverride = 10;
+            else if (p == L"themes") pageOverride = 11;
+            else if (p == L"settings") pageOverride = 12;
+            else if (p == L"about") pageOverride = 13;
         }
     }
     if (argv) LocalFree(argv);

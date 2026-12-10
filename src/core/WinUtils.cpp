@@ -261,4 +261,10 @@ std::wstring FormatTempC(double celsius) {
     return buf;
 }
 
+std::wstring FormatWatts(double watts, int decimals) {
+    wchar_t buf[32];
+    std::swprintf(buf, std::size(buf), L"%.*f W", decimals, watts);
+    return buf;
+}
+
 } // namespace byteon

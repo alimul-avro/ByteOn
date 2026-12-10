@@ -14,6 +14,8 @@ enum class NavIconKind : uint8_t {
     Network,
     Storage,
     Battery,
+    Processes,
+    Power,
     Taskbar,
     Floating,
     Themes,

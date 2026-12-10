@@ -34,6 +34,8 @@ using nvmlDeviceGetTemperatureFn = nvmlReturn_t(*)(nvmlDevice_t, int, unsigned i
 using nvmlDeviceGetClockInfoFn = nvmlReturn_t(*)(nvmlDevice_t, int, unsigned int*);
 using nvmlDeviceGetUtilizationRatesFn = nvmlReturn_t(*)(nvmlDevice_t, nvmlUtilization_t*);
 using nvmlDeviceGetMemoryInfoFn = nvmlReturn_t(*)(nvmlDevice_t, nvmlMemory_t*);
+using nvmlDeviceGetPowerUsageFn = nvmlReturn_t(*)(nvmlDevice_t, unsigned int*);
+using nvmlDeviceGetPowerLimitFn = nvmlReturn_t(*)(nvmlDevice_t, unsigned int*);
 
 std::wstring ToLowerW(std::wstring s) {
     for (auto& c : s) c = static_cast<wchar_t>(towlower(c));
@@ -59,6 +61,8 @@ struct GpuMonitor::Impl {
     nvmlDeviceGetClockInfoFn pGetClock = nullptr;
     nvmlDeviceGetUtilizationRatesFn pGetUtil = nullptr;
     nvmlDeviceGetMemoryInfoFn pGetMem = nullptr;
+    nvmlDeviceGetPowerUsageFn pGetPower = nullptr;
+    nvmlDeviceGetPowerLimitFn pGetPowerLimit = nullptr;
 
     void InitPdh() {
         ClosePdh();
@@ -109,6 +113,9 @@ struct GpuMonitor::Impl {
         pGetClock = reinterpret_cast<nvmlDeviceGetClockInfoFn>(GetProcAddress(nvmlDll, "nvmlDeviceGetClockInfo"));
         pGetUtil = reinterpret_cast<nvmlDeviceGetUtilizationRatesFn>(GetProcAddress(nvmlDll, "nvmlDeviceGetUtilizationRates"));
         pGetMem = reinterpret_cast<nvmlDeviceGetMemoryInfoFn>(GetProcAddress(nvmlDll, "nvmlDeviceGetMemoryInfo"));
+        pGetPower = reinterpret_cast<nvmlDeviceGetPowerUsageFn>(GetProcAddress(nvmlDll, "nvmlDeviceGetPowerUsage"));
+        pGetPowerLimit = reinterpret_cast<nvmlDeviceGetPowerLimitFn>(GetProcAddress(nvmlDll, "nvmlDeviceGetEnforcedPowerLimit"));
+        if (!pGetPowerLimit) pGetPowerLimit = reinterpret_cast<nvmlDeviceGetPowerLimitFn>(GetProcAddress(nvmlDll, "nvmlDeviceGetPowerManagementLimit"));
 
         if (pInit && pGetCount && pGetHandle && pInit() == 0) {
             nvmlReady = true;
@@ -278,6 +285,14 @@ void GpuMonitor::Sample(GpuSnapshot& out) {
                                     (static_cast<double>(mem.used) / static_cast<double>(mem.total)) * 100.0,
                                     0.0, 100.0);
                             }
+                        }
+                        unsigned int powerMw = 0;
+                        if (impl_->pGetPower && impl_->pGetPower(nvDev, &powerMw) == 0 && powerMw > 0) {
+                            dev.powerWatts = static_cast<double>(powerMw) / 1000.0;
+                        }
+                        unsigned int limitMw = 0;
+                        if (impl_->pGetPowerLimit && impl_->pGetPowerLimit(nvDev, &limitMw) == 0 && limitMw > 0) {
+                            dev.powerLimitWatts = static_cast<double>(limitMw) / 1000.0;
                         }
                     }
                 }

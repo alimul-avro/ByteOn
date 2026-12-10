@@ -180,6 +180,9 @@ void TooltipWindow::BuildContent(MetricKind metric, std::wstring& title, std::ve
         rows.push_back({L"Utilization", FormatPercent(s.cpu.utilizationPct, 1)});
         rows.push_back({L"Frequency", s.cpu.frequencyMhz > 0 ? FormatFrequencyMhz(s.cpu.frequencyMhz) : L"N/A"});
         rows.push_back({L"Temperature", s.cpu.temperatureC ? FormatTempC(*s.cpu.temperatureC) : L"N/A (no ACPI sensor)"});
+        if (s.cpu.packagePowerWatts) {
+            rows.push_back({L"Package Power", FormatWatts(*s.cpu.packagePowerWatts, 1)});
+        }
         rows.push_back({L"Cores / Threads", std::to_wstring(s.cpu.physicalCores) + L"C / " + std::to_wstring(s.cpu.logicalCores) + L"T"});
         break;
     }
@@ -205,6 +208,8 @@ void TooltipWindow::BuildContent(MetricKind metric, std::wstring& title, std::ve
                 rows.push_back({L"Dedicated VRAM", FormatBytes(g->dedicatedUsedBytes, 1) + L" / " + FormatBytes(g->dedicatedTotalBytes, 1)});
             }
             if (g->temperatureC) rows.push_back({L"Temperature", FormatTempC(*g->temperatureC)});
+            if (g->powerWatts) rows.push_back({L"Power Draw", FormatWatts(*g->powerWatts, 1)});
+            else if (g->powerLimitWatts) rows.push_back({L"Power Limit", FormatWatts(*g->powerLimitWatts, 0)});
             if (g->coreClockMhz) rows.push_back({L"Core Clock", FormatFrequencyMhz(*g->coreClockMhz)});
             if (s.gpu.adapters.size() > 1) {
                 rows.push_back({L"GPUs Detected", std::to_wstring(s.gpu.adapters.size())});

@@ -310,7 +310,7 @@ void FloatingMonitorWindow::ShowContextMenu(POINT screenPt) {
     case CmdToggleTopMost: cfg_->floating.alwaysOnTop = !cfg_->floating.alwaysOnTop; if (onConfigChanged_) onConfigChanged_(); break;
     case CmdToggleCompact: cfg_->floating.compactMode = !cfg_->floating.compactMode; if (onConfigChanged_) onConfigChanged_(); break;
     case CmdToggleGraphs:  cfg_->floating.showGraphs = !cfg_->floating.showGraphs; if (onConfigChanged_) onConfigChanged_(); break;
-    case CmdFloatingSettings: if (onOpenDashboard_) onOpenDashboard_(8); break;
+    case CmdFloatingSettings: if (onOpenDashboard_) onOpenDashboard_(10); break;
     case CmdHideFloating: cfg_->floating.enabled = false; if (onConfigChanged_) onConfigChanged_(); break;
     default: break;
     }

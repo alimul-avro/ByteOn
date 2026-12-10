@@ -10,6 +10,8 @@
 #include "../src/monitoring/BatteryHistoryStore.h"
 #include "../src/monitoring/BatteryMonitor.h"
 #include "../src/monitoring/MonitoringEngine.h"
+#include "../src/monitoring/PowerMonitor.h"
+#include "../src/monitoring/ProcessMonitor.h"
 #include "../src/taskbar/TaskbarRenderer.h"
 #include "../src/theme/BuiltinThemes.h"
 #include "../src/theme/ThemeEngine.h"
@@ -131,7 +133,21 @@ void RenderQaVisuals(const std::filesystem::path& outDir) {
         SaveWicBitmapPng(wic, bmp.Get(), outDir / L"qa_taskbar_themes.png");
     }
 
-    // 2. Dashboard Pages (Overview, Taskbar, Themes)
+    // 2. Dashboard Pages (Overview, Taskbar, Themes, Processes, Power)
+    if (snapMut->history.cpuPowerW.Size() < 8) {
+        snapMut->history.cpuPowerW.Clear();
+        snapMut->history.gpuPowerW.Clear();
+        snapMut->history.totalPowerW.Clear();
+        double baseCpu = snapMut->power.cpuPackageWatts.value_or(13.7);
+        double baseGpu = snapMut->power.gpuWatts.value_or(0.0);
+        for (int i = 0; i < 24; ++i) {
+            float cW = static_cast<float>(baseCpu + 2.1 * std::sin(i * 0.45) + 0.6 * std::cos(i * 0.8));
+            float gW = static_cast<float>(baseGpu > 0.1 ? baseGpu : 0.0);
+            snapMut->history.cpuPowerW.Push(cW);
+            snapMut->history.gpuPowerW.Push(gW);
+            snapMut->history.totalPowerW.Push(cW + gW);
+        }
+    }
     auto renderDashPage = [&](DashboardPage page, const wchar_t* fileName) {
         Microsoft::WRL::ComPtr<IWICBitmap> bmp;
         Microsoft::WRL::ComPtr<ID2D1RenderTarget> rt;
@@ -155,6 +171,8 @@ void RenderQaVisuals(const std::filesystem::path& outDir) {
     renderDashPage(DashboardPage::Overview, L"qa_dashboard_overview.png");
     renderDashPage(DashboardPage::Taskbar, L"qa_dashboard_taskbar.png");
     renderDashPage(DashboardPage::Themes, L"qa_dashboard_themes.png");
+    renderDashPage(DashboardPage::Processes, L"qa_dashboard_processes.png");
+    renderDashPage(DashboardPage::Power, L"qa_dashboard_power.png");
     CoUninitialize();
 }
 } // namespace
@@ -374,6 +392,78 @@ int main(int argc, char** argv) {
         auto parsedCfg = AppConfig::FromJson(cfg.ToJson());
         Check(parsedCfg.general.startWithWindows && parsedCfg.general.startMinimized,
             "AppConfig persists startWithWindows and startMinimized");
+    }
+
+    // 11. Task Manager Processes, Power Consumption Aggregation & Safe Termination
+    {
+        ProcessMonitor procMon;
+        ProcessSnapshot ps;
+        procMon.Sample(ps);
+        Check(!ps.processes.empty() && ps.totalProcesses > 0,
+              "Live ProcessMonitor enumerates running processes");
+        bool foundSelf = false;
+        const DWORD selfPid = GetCurrentProcessId();
+        for (const auto& pe : ps.processes) {
+            if (pe.pid == selfPid) {
+                foundSelf = true;
+                break;
+            }
+        }
+        Check(foundSelf, "Live ProcessMonitor includes current test process PID");
+
+        std::vector<ProcessEntry> sampleProcs;
+        ProcessEntry a; a.pid = 100; a.name = L"alpha.exe"; a.cpuPct = 2.0; a.workingSetBytes = 50ULL * 1024 * 1024; a.ioReadBytesPerSec = 1000.0;
+        ProcessEntry b; b.pid = 200; b.name = L"beta.exe";  b.cpuPct = 18.5; b.workingSetBytes = 20ULL * 1024 * 1024; b.ioWriteBytesPerSec = 5000.0;
+        ProcessEntry c; c.pid = 50;  c.name = L"gamma.exe"; c.cpuPct = 7.0; c.workingSetBytes = 250ULL * 1024 * 1024;
+        sampleProcs = {a, b, c};
+
+        ProcessMonitor::SortProcesses(sampleProcs, ProcessSortBy::Cpu, true);
+        Check(sampleProcs[0].pid == 200 && sampleProcs[1].pid == 50, "SortProcesses by CPU descending");
+
+        ProcessMonitor::SortProcesses(sampleProcs, ProcessSortBy::Memory, true);
+        Check(sampleProcs[0].pid == 50 && sampleProcs[1].pid == 100, "SortProcesses by Memory descending");
+
+        ProcessMonitor::SortProcesses(sampleProcs, ProcessSortBy::DiskIo, true);
+        Check(sampleProcs[0].pid == 200, "SortProcesses by DiskIo descending");
+
+        ProcessMonitor::SortProcesses(sampleProcs, ProcessSortBy::Name, false);
+        Check(sampleProcs[0].name == L"alpha.exe" && sampleProcs[2].name == L"gamma.exe", "SortProcesses by Name ascending");
+
+        std::wstring errMsg;
+        Check(!ProcessMonitor::TerminateProcessByPid(0, errMsg), "TerminateProcessByPid protects Idle PID 0");
+        Check(!ProcessMonitor::TerminateProcessByPid(4, errMsg), "TerminateProcessByPid protects System PID 4");
+        Check(!ProcessMonitor::TerminateProcessByPid(selfPid, errMsg), "TerminateProcessByPid refuses terminating ByteOn self PID");
+
+        // PowerMonitor::ComputeTotalSystemPower priority order: Battery > ACPI > Measured (CPU + DRAM + GPU)
+        PowerSnapshot p1;
+        p1.cpuPackageWatts = 12.0;
+        p1.gpuWatts = 25.0;
+        p1.acpiPlatformWatts = 44.0;
+        p1.batteryDischargeWatts = 31.5;
+        PowerMonitor::ComputeTotalSystemPower(p1);
+        Check(p1.totalSystemWatts.has_value() && std::abs(*p1.totalSystemWatts - 31.5) < 1e-6 &&
+              p1.totalSourceLabel.find(L"Battery") != std::wstring::npos,
+              "ComputeTotalSystemPower prioritizes battery discharge sensor");
+
+        PowerSnapshot p2;
+        p2.cpuPackageWatts = 12.0;
+        p2.gpuWatts = 25.0;
+        p2.acpiPlatformWatts = 44.0;
+        PowerMonitor::ComputeTotalSystemPower(p2);
+        Check(p2.totalSystemWatts.has_value() && std::abs(*p2.totalSystemWatts - 44.0) < 1e-6 &&
+              p2.totalSourceLabel.find(L"ACPI") != std::wstring::npos,
+              "ComputeTotalSystemPower selects ACPI Power Meter when on AC");
+
+        PowerSnapshot p3;
+        p3.cpuPackageWatts = 10.5;
+        p3.dramWatts = 1.5;
+        p3.gpuWatts = 18.0;
+        PowerMonitor::ComputeTotalSystemPower(p3);
+        Check(p3.totalSystemWatts.has_value() && std::abs(*p3.totalSystemWatts - 30.0) < 1e-6 &&
+              p3.totalSourceLabel.find(L"Measured") != std::wstring::npos,
+              "ComputeTotalSystemPower sums measured CPU + DRAM + GPU rails on desktop");
+
+        Check(FormatWatts(12.54, 1) == L"12.5 W", "FormatWatts formats watts with 1 decimal");
     }
 
     std::cout << "=== Result: " << g_passed << " passed, " << g_failed << " failed ===\n";
