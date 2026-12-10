@@ -50,6 +50,9 @@ set(BYTEON_CORE_SOURCES
     src/dashboard/DashboardPagesHardware.cpp
     src/dashboard/DashboardPagesCustom.cpp
     src/dashboard/DashboardWindow.cpp
+    src/floating/FloatingMonitorWindow.cpp
+    src/tray/TrayIconManager.cpp
+    src/app/AppController.cpp
 )
 
 add_library(byteon_core STATIC ${BYTEON_CORE_SOURCES})
