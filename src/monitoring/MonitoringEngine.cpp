@@ -1,4 +1,10 @@
 #include "MonitoringEngine.h"
+#include "CpuMonitor.h"
+#include "MemoryMonitor.h"
+#include "GpuMonitor.h"
+#include "NetworkMonitor.h"
+#include "StorageMonitor.h"
+#include "BatteryMonitor.h"
 #include "../core/Logger.h"
 
 #ifndef NOMINMAX
@@ -8,65 +14,6 @@
 #include <chrono>
 
 namespace byteon {
-
-// Phase 3 baseline empty-provider stubs replaced by full monitors in Phases 7-8.
-class CpuMonitor {
-public:
-    void Sample(CpuSnapshot& out) {
-        SYSTEM_INFO si{};
-        GetSystemInfo(&si);
-        out.logicalCores = si.dwNumberOfProcessors;
-        out.physicalCores = si.dwNumberOfProcessors;
-    }
-    void Reinit() {}
-};
-
-class MemoryMonitor {
-public:
-    void Sample(MemorySnapshot& out) {
-        MEMORYSTATUSEX ms{};
-        ms.dwLength = sizeof(ms);
-        if (GlobalMemoryStatusEx(&ms)) {
-            out.totalBytes = ms.ullTotalPhys;
-            out.availableBytes = ms.ullAvailPhys;
-            out.usedBytes = (ms.ullTotalPhys >= ms.ullAvailPhys) ? (ms.ullTotalPhys - ms.ullAvailPhys) : 0;
-            out.utilizationPct = static_cast<double>(ms.dwMemoryLoad);
-        }
-    }
-};
-
-class GpuMonitor {
-public:
-    void Sample(GpuSnapshot&) {}
-    void Reinit() {}
-};
-
-class NetworkMonitor {
-public:
-    void Sample(NetworkSnapshot&, const std::string&) {}
-    void Reinit() {}
-    void FlushHistory() {}
-};
-
-class StorageMonitor {
-public:
-    void Sample(StorageSnapshot&) {}
-    void Reinit() {}
-};
-
-class BatteryMonitor {
-public:
-    void Sample(BatterySnapshot& out) {
-        SYSTEM_POWER_STATUS sps{};
-        if (GetSystemPowerStatus(&sps)) {
-            out.present = (sps.BatteryFlag != 128 && sps.BatteryFlag != 255);
-            out.acOnline = (sps.ACLineStatus == 1);
-            if (out.present && sps.BatteryLifePercent <= 100) {
-                out.percentage = static_cast<double>(sps.BatteryLifePercent);
-            }
-        }
-    }
-};
 
 MonitoringEngine::MonitoringEngine()
     : cpuMon_(std::make_unique<CpuMonitor>()),
@@ -96,6 +43,7 @@ void MonitoringEngine::Stop() {
         worker_.join();
     }
     if (netMon_) netMon_->FlushHistory();
+    if (batMon_) batMon_->FlushHistory();
     LOG_INFO("MonitoringEngine", "Stopped monitoring worker thread");
 }
 
@@ -137,6 +85,8 @@ void MonitoringEngine::Unsubscribe(uint64_t token) {
 
 void MonitoringEngine::OnPowerSuspend() {
     suspended_.store(true);
+    if (netMon_) netMon_->FlushHistory();
+    if (batMon_) batMon_->FlushHistory();
     LOG_INFO("MonitoringEngine", "Power suspend received; pausing polling");
 }
 

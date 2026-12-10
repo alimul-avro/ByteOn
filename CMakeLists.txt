@@ -24,6 +24,13 @@ set(BYTEON_CORE_SOURCES
     src/core/SingleInstance.cpp
     src/core/StartupManager.cpp
     src/monitoring/MonitoringEngine.cpp
+    src/monitoring/CpuMonitor.cpp
+    src/monitoring/MemoryMonitor.cpp
+    src/monitoring/GpuMonitor.cpp
+    src/monitoring/NetworkMonitor.cpp
+    src/monitoring/StorageMonitor.cpp
+    src/monitoring/BatteryHistoryStore.cpp
+    src/monitoring/BatteryMonitor.cpp
     src/theme/ThemeTypes.cpp
     src/theme/BuiltinThemes.cpp
     src/theme/ThemeEngine.cpp
