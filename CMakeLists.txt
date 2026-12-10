@@ -34,6 +34,11 @@ set(BYTEON_CORE_SOURCES
     src/graphics/GraphRenderer.cpp
     src/interaction/HoverEngine.cpp
     src/interaction/TooltipWindow.cpp
+    src/config/ConfigModel.cpp
+    src/config/ProfileManager.cpp
+    src/config/PresetGallery.cpp
+    src/taskbar/TaskbarRenderer.cpp
+    src/taskbar/TaskbarMonitorWindow.cpp
 )
 
 add_library(byteon_core STATIC ${BYTEON_CORE_SOURCES})
