@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <linearGradient id="badgeGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#16213A"/>
+      <stop offset="100%" stop-color="#0F172A"/>
+    </linearGradient>
+    <linearGradient id="spineGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#22D3EE"/>
+      <stop offset="100%" stop-color="#2563EB"/>
+    </linearGradient>
+  </defs>
+  <rect x="10" y="10" width="236" height="236" rx="54" fill="url(#badgeGrad)" stroke="#334155" stroke-width="6"/>
+  <!-- Geometric Left Data Spine -->
+  <polygon points="68,49 96,49 96,207 68,207 61,200 61,56" fill="url(#spineGrad)"/>
+  <!-- Upper Lobe -->
+  <path fill="#FFFFFF" fill-rule="evenodd" d="
+    M104,49 L164,49 L186,71 L186,104 L173,121 L104,121 Z
+    M108,71 L108,104 L154,104 L161,88 L154,71 Z"/>
+  <!-- Lower Lobe -->
+  <path fill="#FFFFFF" fill-rule="evenodd" d="
+    M104,127 L180,127 L199,149 L199,185 L177,207 L104,207 Z
+    M108,147 L108,185 L167,185 L174,166 L167,147 Z"/>
+  <!-- Central Telemetry Signal Bar & Node -->
+  <rect x="76" y="114" width="96" height="19" rx="9" fill="#06B6D4"/>
+  <circle cx="177" cy="123.5" r="11" fill="#FFFFFF"/>
+</svg>
