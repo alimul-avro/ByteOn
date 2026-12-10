@@ -1,0 +1,31 @@
+# Build & IDE artifacts
+build/
+out/
+.vs/
+*.obj
+*.pdb
+*.ilk
+*.exp
+*.lib
+*.exe
+*.dll
+*.sys
+*.tmp
+*.log
+
+# Archived legacy files & cloned reference upstream (not part of ByteOn sources)
+reference/
+
+# Distribution outputs (keep docs/scripts, ignore generated binaries/archives)
+dist/
+!dist/.gitkeep
+
+# Local runtime state
+config.json
+profiles/
+themes/
+logs/
+battery_history.json
+network_history.json
+*.dat
+*.bak
