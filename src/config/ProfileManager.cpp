@@ -82,9 +82,9 @@ const std::vector<ProfileEntry>& ProfileManager::GetBuiltins() const {
             p.config.taskbar.showMiniGraph = true;
             p.config.monitoring.refreshIntervalMs = 750;
             for (auto& m : p.config.taskbar.modules) {
-                m.enabled = (m.kind == MetricKind::Cpu || m.kind == MetricKind::Gpu || m.kind == MetricKind::Ram || m.kind == MetricKind::Network);
+                m.enabled = (m.kind == MetricKind::Cpu || m.kind == MetricKind::Gpu || m.kind == MetricKind::Ram || m.kind == MetricKind::Network || m.kind == MetricKind::Power);
                 m.showPrimary = true;
-                m.showSecondary = true;
+                m.showSecondary = (m.kind != MetricKind::Power);
                 m.showTertiary = (m.kind == MetricKind::Cpu || m.kind == MetricKind::Gpu);
             }
             list.push_back(std::move(p));
@@ -117,7 +117,8 @@ const std::vector<ProfileEntry>& ProfileManager::GetBuiltins() const {
             p.config.theme.activeThemeId = "win11_inspired";
             p.config.taskbar.layout = TaskbarLayoutType::Standard;
             for (auto& m : p.config.taskbar.modules) {
-                m.enabled = (m.kind == MetricKind::Battery || m.kind == MetricKind::Cpu || m.kind == MetricKind::Ram || m.kind == MetricKind::Network);
+                m.enabled = (m.kind == MetricKind::Battery || m.kind == MetricKind::Cpu || m.kind == MetricKind::Ram || m.kind == MetricKind::Network || m.kind == MetricKind::Power);
+                m.showSecondary = (m.kind != MetricKind::Power);
                 if (m.kind == MetricKind::Battery) {
                     m.showPrimary = true;
                     m.showSecondary = true;
@@ -141,7 +142,8 @@ const std::vector<ProfileEntry>& ProfileManager::GetBuiltins() const {
             p.config.animations.enabled = false;
             p.config.monitoring.refreshIntervalMs = 2000;
             for (auto& m : p.config.taskbar.modules) {
-                m.enabled = (m.kind == MetricKind::Battery || m.kind == MetricKind::Cpu || m.kind == MetricKind::Ram);
+                m.enabled = (m.kind == MetricKind::Battery || m.kind == MetricKind::Cpu || m.kind == MetricKind::Ram || m.kind == MetricKind::Power);
+                m.showSecondary = (m.kind != MetricKind::Power);
                 m.showTertiary = false;
             }
             list.push_back(std::move(p));

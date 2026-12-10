@@ -33,6 +33,7 @@ struct GraphRenderConfig {
     ColorRGBA netUpColor{251, 146, 60, 255};
     ColorRGBA batteryColor{52, 211, 153, 255};
     ColorRGBA storageColor{244, 114, 182, 255};
+    ColorRGBA powerColor{245, 158, 11, 255};
 
     JsonValue ToJson() const;
     static GraphRenderConfig FromJson(const JsonValue& v);

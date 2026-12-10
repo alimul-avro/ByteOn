@@ -92,6 +92,20 @@ void RenderQaVisuals(const std::filesystem::path& outDir) {
         snapMut->history.netUpKbps.Push(static_cast<float>(110.0 + 60.0 * std::cos(i * 0.22)));
         snapMut->history.diskActivePct.Push(static_cast<float>(8.0 + 6.0 * std::sin(i * 0.4)));
     }
+    if (snapMut->history.cpuPowerW.Size() < 8) {
+        snapMut->history.cpuPowerW.Clear();
+        snapMut->history.gpuPowerW.Clear();
+        snapMut->history.totalPowerW.Clear();
+        double baseCpu = snapMut->power.cpuPackageWatts.value_or(13.7);
+        double baseGpu = snapMut->power.gpuWatts.value_or(0.0);
+        for (int i = 0; i < 24; ++i) {
+            float cW = static_cast<float>(baseCpu + 2.1 * std::sin(i * 0.45) + 0.6 * std::cos(i * 0.8));
+            float gW = static_cast<float>(baseGpu > 0.1 ? baseGpu : 0.0);
+            snapMut->history.cpuPowerW.Push(cW);
+            snapMut->history.gpuPowerW.Push(gW);
+            snapMut->history.totalPowerW.Push(cW + gW);
+        }
+    }
 
     ThemeEngine te;
     ProfileManager pm;
@@ -110,7 +124,7 @@ void RenderQaVisuals(const std::filesystem::path& outDir) {
     {
         Microsoft::WRL::ComPtr<IWICBitmap> bmp;
         Microsoft::WRL::ComPtr<ID2D1RenderTarget> rt;
-        makeRt(760, 210, bmp, rt);
+        makeRt(920, 210, bmp, rt);
         rt->BeginDraw();
         rt->Clear(D2D1::ColorF(0.06f, 0.08f, 0.12f, 1.0f));
 
@@ -126,7 +140,7 @@ void RenderQaVisuals(const std::filesystem::path& outDir) {
             c.taskbar.showMiniGraph = r.miniGraph;
             auto th = te.FindById(r.themeId).value_or(GetBuiltinThemes().front());
             rt->SetTransform(D2D1::Matrix3x2F::Translation(18.0f, r.y));
-            TaskbarRenderer::Render(rt.Get(), 720.0f, 44.0f, *snapMut, c, th, nullptr, true);
+            TaskbarRenderer::Render(rt.Get(), 880.0f, 44.0f, *snapMut, c, th, nullptr, true);
         }
         rt->SetTransform(D2D1::Matrix3x2F::Identity());
         rt->EndDraw();
@@ -134,20 +148,6 @@ void RenderQaVisuals(const std::filesystem::path& outDir) {
     }
 
     // 2. Dashboard Pages (Overview, Taskbar, Themes, Processes, Power)
-    if (snapMut->history.cpuPowerW.Size() < 8) {
-        snapMut->history.cpuPowerW.Clear();
-        snapMut->history.gpuPowerW.Clear();
-        snapMut->history.totalPowerW.Clear();
-        double baseCpu = snapMut->power.cpuPackageWatts.value_or(13.7);
-        double baseGpu = snapMut->power.gpuWatts.value_or(0.0);
-        for (int i = 0; i < 24; ++i) {
-            float cW = static_cast<float>(baseCpu + 2.1 * std::sin(i * 0.45) + 0.6 * std::cos(i * 0.8));
-            float gW = static_cast<float>(baseGpu > 0.1 ? baseGpu : 0.0);
-            snapMut->history.cpuPowerW.Push(cW);
-            snapMut->history.gpuPowerW.Push(gW);
-            snapMut->history.totalPowerW.Push(cW + gW);
-        }
-    }
     auto renderDashPage = [&](DashboardPage page, const wchar_t* fileName) {
         Microsoft::WRL::ComPtr<IWICBitmap> bmp;
         Microsoft::WRL::ComPtr<ID2D1RenderTarget> rt;
@@ -332,10 +332,17 @@ int main(int argc, char** argv) {
 
         snap.battery.present = true;
         snap.battery.percentage = 86.0;
+        snap.power.totalSystemWatts = 24.5;
+        snap.power.cpuPackageWatts = 14.2;
         auto activeLaptop = TaskbarRenderer::ActiveModules(cfg.taskbar, snap);
         bool hasBatLaptop = false;
-        for (const auto& m : activeLaptop) if (m.kind == MetricKind::Battery) hasBatLaptop = true;
+        bool hasPowerMod = false;
+        for (const auto& m : activeLaptop) {
+            if (m.kind == MetricKind::Battery) hasBatLaptop = true;
+            if (m.kind == MetricKind::Power) hasPowerMod = true;
+        }
         Check(hasBatLaptop, "TaskbarRenderer includes Battery module when battery.present == true");
+        Check(hasPowerMod, "TaskbarRenderer includes Power module when enabled");
 
         bool allPositive = true;
         for (int i = 0; i <= 10; ++i) {

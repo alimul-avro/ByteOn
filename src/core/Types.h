@@ -12,7 +12,8 @@ enum class MetricKind : uint8_t {
     Network = 3,
     Battery = 4,
     Storage = 5,
-    Count = 6
+    Power = 6,
+    Count = 7
 };
 
 inline const char* MetricKindId(MetricKind k) {
@@ -23,6 +24,7 @@ inline const char* MetricKindId(MetricKind k) {
     case MetricKind::Network: return "network";
     case MetricKind::Battery: return "battery";
     case MetricKind::Storage: return "storage";
+    case MetricKind::Power: return "power";
     default: return "unknown";
     }
 }
@@ -34,6 +36,7 @@ inline MetricKind MetricKindFromId(const std::string& id) {
     if (id == "network") return MetricKind::Network;
     if (id == "battery") return MetricKind::Battery;
     if (id == "storage") return MetricKind::Storage;
+    if (id == "power") return MetricKind::Power;
     return MetricKind::Cpu;
 }
 
@@ -45,6 +48,7 @@ inline const wchar_t* MetricKindLabel(MetricKind k) {
     case MetricKind::Network: return L"NET";
     case MetricKind::Battery: return L"BAT";
     case MetricKind::Storage: return L"DISK";
+    case MetricKind::Power: return L"PWR";
     default: return L"";
     }
 }
@@ -57,6 +61,7 @@ inline const wchar_t* MetricKindFullName(MetricKind k) {
     case MetricKind::Network: return L"Network";
     case MetricKind::Battery: return L"Battery";
     case MetricKind::Storage: return L"Storage";
+    case MetricKind::Power: return L"Power";
     default: return L"Unknown";
     }
 }

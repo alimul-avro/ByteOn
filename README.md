@@ -6,7 +6,7 @@
   <img src="https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011%20x64-0078D4?style=flat-square&logo=windows" alt="Windows 10 / 11 x64">
   <img src="https://img.shields.io/badge/Language-C%2B%2B20%20%2B%20Direct2D-00599C?style=flat-square&logo=cplusplus" alt="C++20 + Direct2D">
   <img src="https://img.shields.io/badge/Kernel%20Drivers-Zero%20(.sys%20Free)-16A34A?style=flat-square" alt="Zero Kernel Drivers">
-  <img src="https://img.shields.io/badge/Tests-64%20Passed-22C55E?style=flat-square" alt="64 Tests Passing">
+  <img src="https://img.shields.io/badge/Tests-65%20Passed-22C55E?style=flat-square" alt="65 Tests Passing">
   <img src="https://img.shields.io/badge/License-Anti--996%20v1.0-6366F1?style=flat-square" alt="Anti-996 License v1.0">
 </p>
 
@@ -40,7 +40,7 @@ ByteOn is a modern, lightweight, pure **C++20 + Direct2D** Windows 10 / Windows 
 ## Key Highlights
 
 - **Windows Taskbar Monitor (Primary Experience)**
-  - **6 Independent Modules:** CPU, RAM, GPU, Network, Battery (auto-hidden on desktops), and Storage.
+  - **7 Independent Modules:** CPU, RAM, GPU, Network, Battery (auto-hidden on desktops), Storage, and **Power** (`PWR` total Watts, optional CPU/GPU breakdown, mini sparkline, and rich hover tooltip).
   - **11 Built-in Layouts:** Minimal, Compact, Standard, Detailed, Horizontal, Vertical (2-Row), Icon Only, Text Only, Icon + Percentage, Icon + Value + Graph, and Custom.
   - **Full Visual Customization:** Module reordering, sub-metric toggles, spacing, padding, height override, separators, alignment, custom widths, click/double-click/middle-click actions, and a **Live Taskbar Preview** inside the Dashboard.
   - **Dual Windows 10/11 Integration:** `DockedOverlay` (seamless on Windows 11 XAML taskbar with fullscreen auto-hide) and `EmbeddedChild` (`Shell_TrayWnd` on Windows 10), plus automatic `TaskbarCreated` Explorer restart recovery.

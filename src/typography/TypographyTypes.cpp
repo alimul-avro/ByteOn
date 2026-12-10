@@ -42,6 +42,7 @@ JsonValue TypographyConfig::ToJson() const {
     v.Set("network", network.ToJson());
     v.Set("battery", battery.ToJson());
     v.Set("storage", storage.ToJson());
+    v.Set("power", power.ToJson());
     v.Set("floatingPanel", floatingPanel.ToJson());
     v.Set("dashboard", dashboard.ToJson());
     v.Set("tooltip", tooltip.ToJson());
@@ -58,6 +59,7 @@ TypographyConfig TypographyConfig::FromJson(const JsonValue& v) {
     if (v.Has("network")) cfg.network = FontSpec::FromJson(v.Get("network"));
     if (v.Has("battery")) cfg.battery = FontSpec::FromJson(v.Get("battery"));
     if (v.Has("storage")) cfg.storage = FontSpec::FromJson(v.Get("storage"));
+    if (v.Has("power")) cfg.power = FontSpec::FromJson(v.Get("power"));
     if (v.Has("floatingPanel")) cfg.floatingPanel = FontSpec::FromJson(v.Get("floatingPanel"));
     if (v.Has("dashboard")) cfg.dashboard = FontSpec::FromJson(v.Get("dashboard"));
     if (v.Has("tooltip")) cfg.tooltip = FontSpec::FromJson(v.Get("tooltip"));

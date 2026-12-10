@@ -125,7 +125,7 @@ struct FloatingConfig {
     int widthPx = 300;
     int heightPx = 210;
     bool rememberPosition = true;
-    std::array<bool, static_cast<size_t>(MetricKind::Count)> moduleEnabled{true, true, true, true, true, false};
+    std::array<bool, static_cast<size_t>(MetricKind::Count)> moduleEnabled{true, true, true, true, true, false, true};
 
     JsonValue ToJson() const;
     static FloatingConfig FromJson(const JsonValue& v);

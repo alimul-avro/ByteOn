@@ -22,6 +22,7 @@ DashboardPage PageFromMetric(MetricKind k) {
     case MetricKind::Network: return DashboardPage::Network;
     case MetricKind::Storage: return DashboardPage::Storage;
     case MetricKind::Battery: return DashboardPage::Battery;
+    case MetricKind::Power: return DashboardPage::Power;
     default: return DashboardPage::Overview;
     }
 }

@@ -212,6 +212,15 @@ void FloatingMonitorWindow::Render() {
             hist = s.history.batteryPct.ToVector(35);
             prog01 = static_cast<float>(s.battery.percentage / 100.0);
             break;
+        case MetricKind::Power:
+            col = theme_.palette.statusWarn;
+            valStr = s.power.totalSystemWatts ? FormatWatts(*s.power.totalSystemWatts, 1) : L"N/A";
+            if (s.power.cpuPackageWatts) valStr += L" · CPU " + FormatWatts(*s.power.cpuPackageWatts, 1);
+            hist = s.history.totalPowerW.ToVector(35);
+            histMax = 25.0f;
+            for (float v : hist) histMax = std::max(histMax, v * 1.25f);
+            prog01 = s.power.totalSystemWatts ? std::clamp(static_cast<float>(*s.power.totalSystemWatts) / histMax, 0.0f, 1.0f) : 0.0f;
+            break;
         case MetricKind::Storage:
         default:
             col = theme_.palette.storageGraph;
@@ -414,6 +423,7 @@ LRESULT FloatingMonitorWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lPa
                 case MetricKind::Network: pg = 4; break;
                 case MetricKind::Storage: pg = 5; break;
                 case MetricKind::Battery: pg = 6; break;
+                case MetricKind::Power: pg = 8; break;
                 default: break;
                 }
             }

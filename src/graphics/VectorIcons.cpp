@@ -224,6 +224,15 @@ void VectorIcons::DrawMetricIcon(
         }
         break;
     }
+    case MetricKind::Power: {
+        // Lightning bolt icon for system power consumption
+        D2D1_POINT_2F bolt[] = {
+            p(9.2f, 1.8f), p(4.0f, 8.8f), p(8.0f, 8.8f),
+            p(6.8f, 14.2f), p(12.2f, 7.0f), p(8.2f, 7.0f)
+        };
+        FillPoly(rt, br.Get(), bolt, 6);
+        break;
+    }
     case MetricKind::Storage:
     default: {
         // Drive enclosure + activity LED dot
@@ -245,6 +254,7 @@ void VectorIcons::DrawNavIcon(ID2D1RenderTarget* rt, NavIconKind kind, const D2D
     case NavIconKind::Network: DrawMetricIcon(rt, MetricKind::Network, rect, color); return;
     case NavIconKind::Storage: DrawMetricIcon(rt, MetricKind::Storage, rect, color); return;
     case NavIconKind::Battery: DrawMetricIcon(rt, MetricKind::Battery, rect, color, 0.75f, false); return;
+    case NavIconKind::Power: DrawMetricIcon(rt, MetricKind::Power, rect, color); return;
     default: break;
     }
 
@@ -277,15 +287,6 @@ void VectorIcons::DrawNavIcon(ID2D1RenderTarget* rt, NavIconKind kind, const D2D
             rt->FillEllipse(D2D1::Ellipse(p(3.0f, ry), 1.0f * u, 1.0f * u), br.Get());
             rt->DrawLine(p(5.4f, ry), p(13.8f, ry), br.Get(), stroke);
         }
-        break;
-    }
-    case NavIconKind::Power: {
-        // Lightning bolt icon
-        D2D1_POINT_2F bolt[] = {
-            p(9.2f, 1.8f), p(4.0f, 8.8f), p(8.0f, 8.8f),
-            p(6.8f, 14.2f), p(12.2f, 7.0f), p(8.2f, 7.0f)
-        };
-        FillPoly(rt, br.Get(), bolt, 6);
         break;
     }
     case NavIconKind::Taskbar: {

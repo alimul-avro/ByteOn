@@ -248,6 +248,28 @@ void TooltipWindow::BuildContent(MetricKind metric, std::wstring& title, std::ve
         }
         break;
     }
+    case MetricKind::Power: {
+        title = L"Power Consumption";
+        rows.push_back({L"Total System", s.power.totalSystemWatts ? FormatWatts(*s.power.totalSystemWatts, 1) : L"N/A"});
+        if (!s.power.totalSourceLabel.empty()) {
+            rows.push_back({L"Source", s.power.totalSourceLabel});
+        }
+        if (s.power.cpuPackageWatts) {
+            rows.push_back({L"CPU Package", FormatWatts(*s.power.cpuPackageWatts, 1)});
+        }
+        if (s.power.cpuCoresWatts) {
+            rows.push_back({L"CPU Cores", FormatWatts(*s.power.cpuCoresWatts, 1)});
+        }
+        if (s.power.gpuWatts) {
+            rows.push_back({L"GPU Power", FormatWatts(*s.power.gpuWatts, 1)});
+        } else if (s.power.gpuPowerLimitWatts) {
+            rows.push_back({L"GPU Power", L"N/A (Limit " + FormatWatts(*s.power.gpuPowerLimitWatts, 0) + L")"});
+        }
+        wchar_t whBuf[48];
+        std::swprintf(whBuf, std::size(whBuf), L"%.3f Wh", s.power.sessionEnergyWh);
+        rows.push_back({L"Session Energy", whBuf});
+        break;
+    }
     case MetricKind::Storage:
     default: {
         title = L"Storage";

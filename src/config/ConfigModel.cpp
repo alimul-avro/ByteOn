@@ -35,6 +35,7 @@ TaskbarConfig::TaskbarConfig() {
         {MetricKind::Network, true, 0, true, true, false},
         {MetricKind::Battery, true, 0, true, true, false},
         {MetricKind::Storage, false, 0, true, true, false},
+        {MetricKind::Power, true, 0, true, false, false},
     };
 }
 
@@ -86,6 +87,9 @@ TaskbarConfig TaskbarConfig::FromJson(const JsonValue& v) {
                 TaskbarModuleConfig extra;
                 extra.kind = static_cast<MetricKind>(i);
                 extra.enabled = (i != static_cast<size_t>(MetricKind::Storage));
+                extra.showSecondary = (i != static_cast<size_t>(MetricKind::Power) &&
+                                       i != static_cast<size_t>(MetricKind::Cpu) &&
+                                       i != static_cast<size_t>(MetricKind::Gpu));
                 tc.modules.push_back(extra);
             }
         }

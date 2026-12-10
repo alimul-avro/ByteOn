@@ -88,6 +88,7 @@ struct HoverInteractionConfig {
         HoverEffectType::RoundedBackground,
         HoverEffectType::RoundedBackground,
         HoverEffectType::RoundedBackground,
+        HoverEffectType::RoundedBackground,
         HoverEffectType::RoundedBackground
     };
     ModuleClickAction singleClick = ModuleClickAction::OpenDetails;

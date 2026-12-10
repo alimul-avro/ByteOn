@@ -20,6 +20,7 @@ enum class FontTarget : uint8_t {
     Network,
     Battery,
     Storage,
+    Power,
     FloatingPanel,
     Dashboard,
     Tooltip
@@ -60,6 +61,7 @@ struct TypographyConfig {
     FontSpec network;
     FontSpec battery;
     FontSpec storage;
+    FontSpec power;
     FontSpec floatingPanel;
     FontSpec dashboard;
     FontSpec tooltip;
@@ -79,6 +81,7 @@ struct TypographyConfig {
         case FontTarget::Network: return network.overrideGlobal ? network : global;
         case FontTarget::Battery: return battery.overrideGlobal ? battery : global;
         case FontTarget::Storage: return storage.overrideGlobal ? storage : global;
+        case FontTarget::Power: return power.overrideGlobal ? power : global;
         case FontTarget::FloatingPanel: return floatingPanel.overrideGlobal ? floatingPanel : global;
         case FontTarget::Dashboard: return dashboard.overrideGlobal ? dashboard : global;
         case FontTarget::Tooltip: return tooltip.overrideGlobal ? tooltip : global;
@@ -96,6 +99,7 @@ struct TypographyConfig {
         case FontTarget::Network: return network;
         case FontTarget::Battery: return battery;
         case FontTarget::Storage: return storage;
+        case FontTarget::Power: return power;
         case FontTarget::FloatingPanel: return floatingPanel;
         case FontTarget::Dashboard: return dashboard;
         case FontTarget::Tooltip: return tooltip;
@@ -113,6 +117,7 @@ struct TypographyConfig {
         case MetricKind::Network: return FontTarget::Network;
         case MetricKind::Battery: return FontTarget::Battery;
         case MetricKind::Storage: return FontTarget::Storage;
+        case MetricKind::Power: return FontTarget::Power;
         default: return FontTarget::Global;
         }
     }

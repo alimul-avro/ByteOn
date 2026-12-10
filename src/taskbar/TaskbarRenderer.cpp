@@ -33,6 +33,7 @@ ColorRGBA MetricColorFromConfig(MetricKind kind, const AppConfig& cfg, const The
         case MetricKind::Network: return cfg.graphs.netDownColor;
         case MetricKind::Battery: return cfg.graphs.batteryColor;
         case MetricKind::Storage: return cfg.graphs.storageColor;
+        case MetricKind::Power: return cfg.graphs.powerColor;
         default: break;
         }
     }
@@ -43,6 +44,7 @@ ColorRGBA MetricColorFromConfig(MetricKind kind, const AppConfig& cfg, const The
     case MetricKind::Network: return theme.palette.netDownGraph;
     case MetricKind::Battery: return theme.palette.batteryGraph;
     case MetricKind::Storage: return theme.palette.storageGraph;
+    case MetricKind::Power: return theme.palette.statusWarn;
     default: return theme.palette.accent;
     }
 }
@@ -174,6 +176,44 @@ ModuleTextContent BuildModuleContent(
         }
         if ((mod.showTertiary || detailed) && snap.battery.estimatedRemainingSeconds && *snap.battery.estimatedRemainingSeconds > 0) {
             out.line2 = FormatDuration(*snap.battery.estimatedRemainingSeconds);
+        }
+        break;
+    }
+    case MetricKind::Power: {
+        out.history = snap.history.totalPowerW.ToVector(30);
+        float maxW = 25.0f;
+        for (float v : out.history) maxW = std::max(maxW, v * 1.25f);
+        out.historyMax = maxW;
+        out.progress01 = snap.power.totalSystemWatts
+            ? std::clamp(static_cast<float>(*snap.power.totalSystemWatts) / maxW, 0.0f, 1.0f)
+            : 0.0f;
+
+        if (iconPercent || minimal) {
+            out.line1 = snap.power.totalSystemWatts ? FormatWatts(*snap.power.totalSystemWatts, 0) : L"N/A";
+        } else {
+            if (mod.showPrimary && snap.power.totalSystemWatts) {
+                out.line1 = FormatWatts(*snap.power.totalSystemWatts, 1);
+            }
+            std::wstring sub;
+            if ((mod.showSecondary || detailed) && snap.power.cpuPackageWatts) {
+                sub = L"CPU " + FormatWatts(*snap.power.cpuPackageWatts, 1);
+            }
+            if ((mod.showTertiary || detailed) && snap.power.gpuWatts) {
+                if (!sub.empty()) sub += L" ";
+                sub += L"GPU " + FormatWatts(*snap.power.gpuWatts, 1);
+            }
+            if (!sub.empty()) {
+                if (out.line1.empty()) {
+                    out.line1 = sub;
+                } else if (layout == TaskbarLayoutType::Horizontal || layout == TaskbarLayoutType::TextOnly) {
+                    out.line1 += L" (" + sub + L")";
+                } else {
+                    out.line2 = sub;
+                }
+            }
+            if (out.line1.empty()) {
+                out.line1 = snap.power.totalSystemWatts ? FormatWatts(*snap.power.totalSystemWatts, 1) : L"N/A";
+            }
         }
         break;
     }

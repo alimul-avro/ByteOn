@@ -26,6 +26,7 @@ JsonValue GraphRenderConfig::ToJson() const {
     v.Set("netUpColor", netUpColor.ToHex(true));
     v.Set("batteryColor", batteryColor.ToHex(true));
     v.Set("storageColor", storageColor.ToHex(true));
+    v.Set("powerColor", powerColor.ToHex(true));
     return v;
 }
 
@@ -53,6 +54,7 @@ GraphRenderConfig GraphRenderConfig::FromJson(const JsonValue& v) {
     rd("netUpColor", g.netUpColor);
     rd("batteryColor", g.batteryColor);
     rd("storageColor", g.storageColor);
+    rd("powerColor", g.powerColor);
     return g;
 }
 

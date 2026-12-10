@@ -51,6 +51,7 @@ const wchar_t* SubMetricNames(MetricKind k, int idx) {
     case MetricKind::Network: return idx == 0 ? L"Down" : (idx == 1 ? L"Up" : L"Combined");
     case MetricKind::Battery: return idx == 0 ? L"Bat %" : (idx == 1 ? L"Status" : L"Time");
     case MetricKind::Storage: return idx == 0 ? L"Active %" : (idx == 1 ? L"R/W Speed" : L"Temp");
+    case MetricKind::Power: return idx == 0 ? L"Total W" : (idx == 1 ? L"CPU W" : L"GPU W");
     default: return L"";
     }
 }
@@ -720,7 +721,7 @@ float DashboardPages::RenderSettings(ID2D1RenderTarget* rt, float x, float y, fl
 
         std::vector<std::wstring> targets{
             L"Global Default", L"CPU Module", L"RAM Module", L"GPU Module",
-            L"Network Module", L"Battery Module", L"Storage Module",
+            L"Network Module", L"Battery Module", L"Storage Module", L"Power Module",
             L"Floating Panel", L"Dashboard UI", L"Tooltip"
         };
         UiToolkit::DrawLabel(rt, L"Typography Target", D2D1::RectF(x + 16, fy, x + 170, fy + 30), st.activeTheme.palette.foreground, ds, 9.5f, 600);
