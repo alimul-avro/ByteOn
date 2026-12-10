@@ -33,6 +33,8 @@ Optional runtime lookup (never bundled):
 ### 1.4 Local Antivirus Verification
 Scanned locally on the build host using Microsoft Defender (`MpCmdRun.exe -Scan -ScanType 3`):
 - **`ByteOn.exe`:** `found no threats` (exit code `0`).
+- **`ByteOn-1.0.0-win64-setup.exe`:** `found no threats` (exit code `0`).
+- **`ByteOnUninstall.exe`:** `found no threats` (exit code `0`).
 - *(Scope note: Only local Microsoft Defender verification was performed on this host; no external multi-vendor cloud scan claims are made.)*
 
 ---

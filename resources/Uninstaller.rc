@@ -1,0 +1,32 @@
+#include <winver.h>
+#include "resource.h"
+
+IDI_BYTEON_INSTALLER ICON "../branding/ico/byteon-installer.ico"
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION BYTEON_VERSION_MAJOR,BYTEON_VERSION_MINOR,BYTEON_VERSION_PATCH,BYTEON_VERSION_BUILD
+ PRODUCTVERSION BYTEON_VERSION_MAJOR,BYTEON_VERSION_MINOR,BYTEON_VERSION_PATCH,BYTEON_VERSION_BUILD
+ FILEFLAGSMASK 0x3fL
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_APP
+ FILESUBTYPE 0x0L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904b0"
+        BEGIN
+            VALUE "CompanyName", "ByteOn"
+            VALUE "FileDescription", "ByteOn System Monitor Uninstaller"
+            VALUE "FileVersion", BYTEON_VERSION_STR
+            VALUE "InternalName", "ByteOnUninstall"
+            VALUE "LegalCopyright", "Copyright (c) 2026 ByteOn Project Contributors"
+            VALUE "OriginalFilename", "ByteOnUninstall.exe"
+            VALUE "ProductName", "ByteOn System Monitor"
+            VALUE "ProductVersion", BYTEON_VERSION_STR
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

@@ -94,3 +94,36 @@ target_link_libraries(ByteOnTests PRIVATE byteon_core)
 set_target_properties(ByteOnTests PROPERTIES
     OUTPUT_NAME "ByteOnTests"
 )
+
+add_executable(ByteOnUninstall WIN32
+    src/installer/UninstallerMain.cpp
+    resources/Uninstaller.rc
+    resources/ByteOn.manifest
+)
+target_include_directories(ByteOnUninstall PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/resources)
+target_link_libraries(ByteOnUninstall PRIVATE shell32 ole32 advapi32 user32)
+set_target_properties(ByteOnUninstall PROPERTIES
+    OUTPUT_NAME "ByteOnUninstall"
+)
+
+add_executable(ByteOnPacker
+    src/installer/PackerMain.cpp
+)
+target_link_libraries(ByteOnPacker PRIVATE cabinet)
+set_target_properties(ByteOnPacker PROPERTIES
+    OUTPUT_NAME "ByteOnPacker"
+)
+
+option(BYTEON_BUILD_SETUP "Build ByteOnSetup embedding build/payload.bin" OFF)
+if(BYTEON_BUILD_SETUP)
+    add_executable(ByteOnSetup WIN32
+        src/installer/InstallerMain.cpp
+        resources/Setup.rc
+        resources/ByteOn.manifest
+    )
+    target_include_directories(ByteOnSetup PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/resources)
+    target_link_libraries(ByteOnSetup PRIVATE cabinet comctl32 shell32 ole32 advapi32 user32 gdi32)
+    set_target_properties(ByteOnSetup PROPERTIES
+        OUTPUT_NAME "ByteOnSetup"
+    )
+endif()
