@@ -1,0 +1,353 @@
+#include "../src/core/Json.h"
+#include "../src/core/RingBuffer.h"
+#include "../src/core/WinUtils.h"
+#include "../src/config/ConfigModel.h"
+#include "../src/config/PresetGallery.h"
+#include "../src/config/ProfileManager.h"
+#include "../src/dashboard/DashboardPages.h"
+#include "../src/graphics/D2DContext.h"
+#include "../src/monitoring/BatteryHistoryStore.h"
+#include "../src/monitoring/BatteryMonitor.h"
+#include "../src/monitoring/MonitoringEngine.h"
+#include "../src/taskbar/TaskbarRenderer.h"
+#include "../src/theme/BuiltinThemes.h"
+#include "../src/theme/ThemeEngine.h"
+#include "../src/typography/TypographyEngine.h"
+
+#include <wincodec.h>
+#include <wrl/client.h>
+#include <cassert>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <filesystem>
+#include <iostream>
+#include <thread>
+#include <unordered_set>
+
+using namespace byteon;
+
+namespace {
+int g_passed = 0;
+int g_failed = 0;
+
+void Check(bool cond, const char* name) {
+    if (cond) {
+        ++g_passed;
+        std::cout << "[PASS] " << name << "\n";
+    } else {
+        ++g_failed;
+        std::cerr << "[FAIL] " << name << "\n";
+    }
+}
+
+bool Near(double a, double b, double eps = 1e-4) {
+    return std::fabs(a - b) <= eps;
+}
+
+void SaveWicBitmapPng(IWICImagingFactory* wic, IWICBitmap* bmp, const std::filesystem::path& outPath) {
+    Microsoft::WRL::ComPtr<IWICStream> stream;
+    if (FAILED(wic->CreateStream(&stream))) return;
+    if (FAILED(stream->InitializeFromFilename(outPath.c_str(), GENERIC_WRITE))) return;
+    Microsoft::WRL::ComPtr<IWICBitmapEncoder> enc;
+    if (FAILED(wic->CreateEncoder(GUID_ContainerFormatPng, nullptr, &enc))) return;
+    if (FAILED(enc->Initialize(stream.Get(), WICBitmapEncoderNoCache))) return;
+    Microsoft::WRL::ComPtr<IWICBitmapFrameEncode> frame;
+    if (FAILED(enc->CreateNewFrame(&frame, nullptr))) return;
+    if (FAILED(frame->Initialize(nullptr))) return;
+    UINT w = 0, h = 0;
+    bmp->GetSize(&w, &h);
+    frame->SetSize(w, h);
+    WICPixelFormatGUID pf = GUID_WICPixelFormat32bppPBGRA;
+    frame->SetPixelFormat(&pf);
+    frame->WriteSource(bmp, nullptr);
+    frame->Commit();
+    enc->Commit();
+}
+
+void RenderQaVisuals(const std::filesystem::path& outDir) {
+    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    D2DContext::Instance().EnsureInitialized();
+    IWICImagingFactory* wic = D2DContext::Instance().Wic();
+    ID2D1Factory1* fac = D2DContext::Instance().Factory();
+    if (!wic || !fac) return;
+
+    std::error_code ec;
+    std::filesystem::create_directories(outDir, ec);
+
+    MonitoringEngine eng;
+    eng.SampleOnceNow();
+    std::this_thread::sleep_for(std::chrono::milliseconds(350));
+    eng.SampleOnceNow();
+    auto snapMut = std::make_shared<SystemSnapshot>(*eng.GetLatestSnapshot());
+    // Populate realistic multi-point history curves for crisp QA visualization
+    for (int i = 0; i < 40; ++i) {
+        snapMut->history.cpuPct.Push(static_cast<float>(18.0 + 14.0 * std::sin(i * 0.25) + (i % 5) * 2.1));
+        snapMut->history.ramPct.Push(static_cast<float>(46.0 + 3.0 * std::cos(i * 0.15)));
+        snapMut->history.gpuPct.Push(static_cast<float>(22.0 + 18.0 * std::sin(i * 0.3 + 1.0)));
+        snapMut->history.netDownKbps.Push(static_cast<float>(420.0 + 280.0 * std::sin(i * 0.28)));
+        snapMut->history.netUpKbps.Push(static_cast<float>(110.0 + 60.0 * std::cos(i * 0.22)));
+        snapMut->history.diskActivePct.Push(static_cast<float>(8.0 + 6.0 * std::sin(i * 0.4)));
+    }
+
+    ThemeEngine te;
+    ProfileManager pm;
+    AppConfig cfg = AppConfig::MakeDefault();
+
+    auto makeRt = [&](UINT w, UINT h, Microsoft::WRL::ComPtr<IWICBitmap>& bmp, Microsoft::WRL::ComPtr<ID2D1RenderTarget>& rt) {
+        wic->CreateBitmap(w, h, GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad, &bmp);
+        D2D1_RENDER_TARGET_PROPERTIES props = D2D1::RenderTargetProperties(
+            D2D1_RENDER_TARGET_TYPE_DEFAULT,
+            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED),
+            96.0f, 96.0f);
+        fac->CreateWicBitmapRenderTarget(bmp.Get(), &props, &rt);
+    };
+
+    // 1. Taskbar Variations Showcase (Midnight Standard, Cyber IconValueGraph, Pure White Compact)
+    {
+        Microsoft::WRL::ComPtr<IWICBitmap> bmp;
+        Microsoft::WRL::ComPtr<ID2D1RenderTarget> rt;
+        makeRt(760, 210, bmp, rt);
+        rt->BeginDraw();
+        rt->Clear(D2D1::ColorF(0.06f, 0.08f, 0.12f, 1.0f));
+
+        struct ShowcaseRow { const char* themeId; TaskbarLayoutType layout; bool miniGraph; float y; };
+        ShowcaseRow rows[] = {
+            {"midnight", TaskbarLayoutType::Standard, false, 16.0f},
+            {"cyber_cyan", TaskbarLayoutType::IconValueGraph, true, 78.0f},
+            {"pure_white", TaskbarLayoutType::Compact, false, 140.0f}
+        };
+        for (const auto& r : rows) {
+            AppConfig c = cfg;
+            c.taskbar.layout = r.layout;
+            c.taskbar.showMiniGraph = r.miniGraph;
+            auto th = te.FindById(r.themeId).value_or(GetBuiltinThemes().front());
+            rt->SetTransform(D2D1::Matrix3x2F::Translation(18.0f, r.y));
+            TaskbarRenderer::Render(rt.Get(), 720.0f, 44.0f, *snapMut, c, th, nullptr, true);
+        }
+        rt->SetTransform(D2D1::Matrix3x2F::Identity());
+        rt->EndDraw();
+        SaveWicBitmapPng(wic, bmp.Get(), outDir / L"qa_taskbar_themes.png");
+    }
+
+    // 2. Dashboard Pages (Overview, Taskbar, Themes)
+    auto renderDashPage = [&](DashboardPage page, const wchar_t* fileName) {
+        Microsoft::WRL::ComPtr<IWICBitmap> bmp;
+        Microsoft::WRL::ComPtr<ID2D1RenderTarget> rt;
+        makeRt(940, 740, bmp, rt);
+        DashboardState st;
+        st.activePage = page;
+        st.config = &cfg;
+        st.themeEngine = &te;
+        st.profileManager = &pm;
+        st.activeTheme = te.FindById("midnight").value_or(GetBuiltinThemes().front());
+        st.snapshot = snapMut;
+        UiInputState in;
+
+        rt->BeginDraw();
+        rt->Clear(ToD2D(st.activeTheme.palette.background));
+        DashboardPages::RenderActivePage(rt.Get(), D2D1::RectF(0, 0, 940, 740), 0.0f, st, in);
+        rt->EndDraw();
+        SaveWicBitmapPng(wic, bmp.Get(), outDir / fileName);
+    };
+
+    renderDashPage(DashboardPage::Overview, L"qa_dashboard_overview.png");
+    renderDashPage(DashboardPage::Taskbar, L"qa_dashboard_taskbar.png");
+    renderDashPage(DashboardPage::Themes, L"qa_dashboard_themes.png");
+    CoUninitialize();
+}
+} // namespace
+
+int main(int argc, char** argv) {
+    if (argc >= 3 && std::string(argv[1]) == "--render-qa") {
+        RenderQaVisuals(Utf8ToWide(argv[2]));
+        std::cout << "QA screenshots rendered to " << argv[2] << "\n";
+        return 0;
+    }
+    std::cout << "=== ByteOn Automated Test Suite ===\n";
+
+    // 1. JSON round-trip
+    {
+        JsonValue root = JsonValue::MakeObject();
+        root.Set("name", "ByteOn");
+        root.Set("version", 1);
+        root.Set("enabled", true);
+        JsonValue arr = JsonValue::MakeArray();
+        arr.Push("cpu");
+        arr.Push(42.5);
+        root.Set("items", std::move(arr));
+
+        std::string dumped = root.Dump(2);
+        auto parsed = JsonValue::Parse("\xEF\xBB\xBF" + dumped); // also verify BOM stripping
+        Check(parsed.has_value(), "JSON parse with UTF-8 BOM");
+        Check(parsed && parsed->Get("name").AsString() == "ByteOn", "JSON string field");
+        Check(parsed && parsed->Get("version").AsInt() == 1, "JSON int field");
+        Check(parsed && parsed->Get("enabled").AsBool() == true, "JSON bool field");
+        Check(parsed && parsed->Get("items").AsArray().size() == 2, "JSON array length");
+        Check(parsed && Near(parsed->Get("items").AsArray()[1].AsDouble(), 42.5), "JSON double element");
+    }
+
+    // 2. RingBuffer behavior
+    {
+        RingBuffer<float, 4> rb;
+        rb.Push(1.0f);
+        rb.Push(2.0f);
+        rb.Push(3.0f);
+        rb.Push(4.0f);
+        rb.Push(5.0f);
+        auto v = rb.ToVector();
+        Check(rb.Size() == 4 && v.size() == 4 && v[0] == 2.0f && v[3] == 5.0f, "RingBuffer wraparound ordering");
+    }
+
+    // 3. Built-in themes audit (27 total: 7 Light, 7 Dark, 8 Colorful, 5 Special)
+    {
+        const auto& themes = GetBuiltinThemes();
+        Check(themes.size() == 27, "27 built-in themes defined");
+        int l = 0, d = 0, c = 0, s = 0;
+        std::unordered_set<std::string> ids;
+        for (const auto& t : themes) {
+            ids.insert(t.id);
+            if (t.category == ThemeCategory::Light) ++l;
+            else if (t.category == ThemeCategory::Dark) ++d;
+            else if (t.category == ThemeCategory::Colorful) ++c;
+            else if (t.category == ThemeCategory::Special) ++s;
+        }
+        Check(ids.size() == 27, "All 27 built-in theme IDs unique");
+        Check(l == 7 && d == 7 && c == 8 && s == 5, "Theme category counts (7 Light, 7 Dark, 8 Colorful, 5 Special)");
+    }
+
+    // 4. ThemeEngine CRUD & import/export
+    {
+        std::filesystem::path tmpDir = std::filesystem::temp_directory_path() / L"ByteOnTestThemes";
+        std::error_code ec;
+        std::filesystem::remove_all(tmpDir, ec);
+
+        ThemeEngine te;
+        te.SetCustomThemesDir(tmpDir);
+        std::string dupId = te.DuplicateTheme("midnight", "Midnight Custom Test");
+        Check(!dupId.empty(), "DuplicateTheme creates custom theme");
+        auto found = te.FindById(dupId);
+        Check(found.has_value() && !found->builtin && found->category == ThemeCategory::Custom, "Custom theme metadata");
+
+        std::filesystem::path expPath = tmpDir / L"exported_theme.json";
+        Check(ThemeEngine::ExportThemeToFile(*found, expPath), "Theme export to JSON");
+        auto imp = ThemeEngine::ImportThemeFromFile(expPath);
+        Check(imp.has_value() && imp->name == "Midnight Custom Test", "Theme import from JSON");
+        Check(te.DeleteCustomTheme(dupId), "DeleteCustomTheme removes theme");
+        std::filesystem::remove_all(tmpDir, ec);
+    }
+
+    // 5. Profiles (7) & Presets (8)
+    {
+        std::filesystem::path tmpDir = std::filesystem::temp_directory_path() / L"ByteOnTestProfiles";
+        std::error_code ec;
+        std::filesystem::remove_all(tmpDir, ec);
+
+        ProfileManager pm;
+        pm.SetProfilesDir(tmpDir);
+        Check(pm.GetBuiltins().size() == 7, "7 built-in profiles defined");
+
+        AppConfig cfg = AppConfig::MakeDefault();
+        Check(pm.ApplyProfile("gaming", cfg) && cfg.activeProfileId == "gaming", "Apply Gaming profile");
+        Check(pm.ApplyProfile("battery_saving", cfg) && cfg.monitoring.refreshIntervalMs == 2000, "Apply Battery Saving profile");
+
+        std::string cid = pm.CreateProfileFromCurrent("QA Profile", cfg);
+        Check(pm.RenameProfile(cid, "QA Profile Renamed"), "Rename custom profile");
+        auto pEntry = pm.FindById(cid);
+        Check(pEntry.has_value() && pEntry->name == "QA Profile Renamed", "Renamed custom profile persisted");
+
+        std::filesystem::path expProf = tmpDir / L"qa_profile.json";
+        Check(ProfileManager::ExportProfileToFile(*pEntry, expProf), "Profile export to JSON");
+        auto impProf = ProfileManager::ImportProfileFromFile(expProf);
+        Check(impProf.has_value() && impProf->name == "QA Profile Renamed", "Profile import from JSON");
+        Check(pm.DeleteProfile(cid), "Delete custom profile");
+
+        Check(PresetGallery::GetPresets().size() == 8, "8 coordinated visual presets defined");
+        Check(PresetGallery::ApplyPreset("cyber", cfg) && cfg.theme.activeThemeId == "cyber_cyan", "Apply Cyber preset");
+        std::filesystem::remove_all(tmpDir, ec);
+    }
+
+    // 6. Battery Health & Wear formulas + History Store
+    {
+        auto h1 = BatteryMonitor::ComputeHealthAndWear(50000, 40000);
+        Check(h1.has_value() && Near(h1->first, 80.0) && Near(h1->second, 20.0), "Battery Health 80% / Wear 20%");
+
+        auto h2 = BatteryMonitor::ComputeHealthAndWear(0, 40000);
+        Check(!h2.has_value(), "Battery Health returns nullopt when design capacity is 0");
+
+        auto h3 = BatteryMonitor::ComputeHealthAndWear(50000, 52000);
+        Check(h3.has_value() && Near(h3->first, 104.0) && Near(h3->second, 0.0), "Battery Wear clamps at 0% when full > design");
+
+        std::filesystem::path batPath = std::filesystem::temp_directory_path() / L"byteon_test_battery.json";
+        std::error_code ec;
+        std::filesystem::remove(batPath, ec);
+        {
+            BatteryHistoryStore store(batPath);
+            store.ObserveState(true, true, BatteryChargeState::FullOnAC, 100.0, 92.5);
+            store.ObserveState(true, false, BatteryChargeState::Discharging, 98.0, 92.5);
+            store.ObserveState(true, true, BatteryChargeState::Charging, 64.0, 92.5);
+            store.ObserveState(true, true, BatteryChargeState::FullOnAC, 100.0, 92.5);
+            Check(store.Events().size() == 4, "BatteryHistoryStore records unplug, session, plug-in, full_charge");
+            Check(store.Events()[0].source == "ByteOn-observed", "Battery events tagged ByteOn-observed");
+        }
+        {
+            BatteryHistoryStore reloaded(batPath);
+            Check(reloaded.Events().size() == 4, "BatteryHistoryStore persisted & reloaded cleanly");
+        }
+        std::filesystem::remove(batPath, ec);
+    }
+
+    // 7. TaskbarRenderer all 11 layouts & desktop battery auto-hide
+    {
+        AppConfig cfg = AppConfig::MakeDefault();
+        SystemSnapshot snap;
+        snap.cpu.utilizationPct = 35.0;
+        snap.memory.utilizationPct = 52.0;
+        snap.memory.usedBytes = 8ULL * 1024 * 1024 * 1024;
+        snap.battery.present = false; // Desktop
+
+        auto activeDesktop = TaskbarRenderer::ActiveModules(cfg.taskbar, snap);
+        bool hasBatDesktop = false;
+        for (const auto& m : activeDesktop) if (m.kind == MetricKind::Battery) hasBatDesktop = true;
+        Check(!hasBatDesktop, "TaskbarRenderer omits Battery module when battery.present == false");
+
+        snap.battery.present = true;
+        snap.battery.percentage = 86.0;
+        auto activeLaptop = TaskbarRenderer::ActiveModules(cfg.taskbar, snap);
+        bool hasBatLaptop = false;
+        for (const auto& m : activeLaptop) if (m.kind == MetricKind::Battery) hasBatLaptop = true;
+        Check(hasBatLaptop, "TaskbarRenderer includes Battery module when battery.present == true");
+
+        bool allPositive = true;
+        for (int i = 0; i <= 10; ++i) {
+            cfg.taskbar.layout = static_cast<TaskbarLayoutType>(i);
+            auto m = TaskbarRenderer::Measure(40.0f, snap, cfg);
+            if (m.widthDip <= 20.0f) allPositive = false;
+        }
+        Check(allPositive, "TaskbarRenderer measures valid widths across all 11 layouts");
+    }
+
+    // 8. Typography enumeration
+    {
+        const auto& fonts = TypographyEngine::Instance().GetInstalledFonts();
+        Check(!fonts.empty(), "TypographyEngine enumerates installed Windows fonts");
+    }
+
+    // 9. Live Hardware Integration (MonitoringEngine)
+    {
+        MonitoringEngine eng;
+        eng.SampleOnceNow();
+        std::this_thread::sleep_for(std::chrono::milliseconds(400));
+        eng.SampleOnceNow();
+        auto snap = eng.GetLatestSnapshot();
+        Check(snap != nullptr, "MonitoringEngine snapshot non-null");
+        Check(!snap->cpu.modelName.empty() && snap->cpu.logicalCores > 0, "Live CPU model and core count");
+        Check(snap->memory.totalBytes > 0 && snap->memory.usedBytes > 0, "Live RAM total and used bytes");
+        Check(!snap->gpu.adapters.empty(), "Live DXGI GPU adapter enumeration");
+        Check(!snap->network.adapters.empty(), "Live GetIfTable2 network adapter enumeration");
+        Check(!snap->storage.volumes.empty(), "Live storage volume enumeration");
+    }
+
+    std::cout << "=== Result: " << g_passed << " passed, " << g_failed << " failed ===\n";
+    return g_failed == 0 ? 0 : 1;
+}

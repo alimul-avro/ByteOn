@@ -221,15 +221,15 @@ float DashboardPages::RenderTaskbar(ID2D1RenderTarget* rt, float x, float y, flo
         });
     ly += 38.0f;
 
-    // Visual checkboxes row
-    const float togW = (w - 48.0f) / 3.0f;
-    if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 16, ly, x + 16 + togW, ly + 30), L"Show Icons", L"", tb.showIcons, st.activeTheme, st.config->typography, in)) {
+    // Visual checkboxes row (with crisp column separation)
+    const float togW = (w - 64.0f) / 3.0f;
+    if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 16, ly, x + 16 + togW - 12, ly + 30), L"Show Icons", L"", tb.showIcons, st.activeTheme, st.config->typography, in)) {
         if (st.onConfigChanged) st.onConfigChanged();
     }
-    if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 24 + togW, ly, x + 24 + togW * 2, ly + 30), L"Show Labels", L"", tb.showLabels, st.activeTheme, st.config->typography, in)) {
+    if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 32 + togW, ly, x + 32 + togW * 2 - 12, ly + 30), L"Show Labels", L"", tb.showLabels, st.activeTheme, st.config->typography, in)) {
         if (st.onConfigChanged) st.onConfigChanged();
     }
-    if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 32 + togW * 2, ly, x + w - 16, ly + 30), L"Mini Graphs", L"", tb.showMiniGraph, st.activeTheme, st.config->typography, in)) {
+    if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 48 + togW * 2, ly, x + w - 16, ly + 30), L"Mini Graphs", L"", tb.showMiniGraph, st.activeTheme, st.config->typography, in)) {
         if (st.onConfigChanged) st.onConfigChanged();
     }
     ly += 36.0f;

@@ -334,11 +334,12 @@ TaskbarLayoutMetrics TaskbarRenderer::Render(
     metrics.widthDip = std::min(desiredW, availableWidthDip);
 
     float startX = padX;
-    if (rt && desiredW < availableWidthDip) {
+    const float contentSpan = totalModulesW + totalGapsW;
+    if (rt && contentSpan + padX * 2.0f <= metrics.widthDip + 0.5f) {
         if (tb.alignment == TaskbarAlignment::Center) {
-            startX = (availableWidthDip - totalModulesW - totalGapsW) * 0.5f;
+            startX = (metrics.widthDip - contentSpan) * 0.5f;
         } else if (tb.alignment == TaskbarAlignment::Right) {
-            startX = availableWidthDip - padX - totalModulesW - totalGapsW;
+            startX = metrics.widthDip - padX - contentSpan;
         }
     }
 

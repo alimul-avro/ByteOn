@@ -86,3 +86,11 @@ target_link_libraries(ByteOn PRIVATE byteon_core)
 set_target_properties(ByteOn PROPERTIES
     OUTPUT_NAME "ByteOn"
 )
+
+add_executable(ByteOnTests
+    tests/TestMain.cpp
+)
+target_link_libraries(ByteOnTests PRIVATE byteon_core)
+set_target_properties(ByteOnTests PROPERTIES
+    OUTPUT_NAME "ByteOnTests"
+)
