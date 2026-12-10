@@ -21,6 +21,7 @@ LicenseFile=..\LICENSE
 
 [Tasks]
 Name: "startup"; Description: "Start ByteOn automatically with Windows"; Flags: unchecked
+Name: "startup_minimized"; Description: "Start minimized to tray when launched at Windows startup"; Flags: checked
 
 [Files]
 Source: "..\dist\ByteOn-x64\ByteOn.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -33,7 +34,8 @@ Source: "..\dist\ByteOn-x64\branding\*"; DestDir: "{app}\branding"; Flags: ignor
 Name: "{group}\ByteOn System Monitor"; Filename: "{app}\ByteOn.exe"
 
 [Registry]
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "ByteOnSystemMonitor"; ValueData: """{app}\ByteOn.exe"" --minimized"; Flags: uninsdeletevalue; Tasks: startup
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "ByteOnSystemMonitor"; ValueData: """{app}\ByteOn.exe"" --minimized"; Flags: uninsdeletevalue; Tasks: startup and startup_minimized
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "ByteOnSystemMonitor"; ValueData: """{app}\ByteOn.exe"""; Flags: uninsdeletevalue; Tasks: startup and not startup_minimized
 
 [Run]
 Filename: "{app}\ByteOn.exe"; Description: "Launch ByteOn – System Monitor"; Flags: nowait postinstall skipifsilent

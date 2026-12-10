@@ -31,6 +31,8 @@ public:
         CmdOpenThemes = 40005,
         CmdOpenTaskManager = 40006,
         CmdExitApp = 40007,
+        CmdToggleStartWithWindows = 40008,
+        CmdToggleStartMinimized = 40009,
         CmdProfileBase = 41000,
         CmdThemeBase = 42000
     };

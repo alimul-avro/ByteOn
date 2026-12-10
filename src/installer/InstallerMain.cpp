@@ -22,6 +22,7 @@ constexpr int IDC_CHK_LAUNCH = 1004;
 constexpr int IDC_INSTALL_BTN = 1005;
 constexpr int IDC_CANCEL_BTN = 1006;
 constexpr int IDC_STATUS_LBL = 1007;
+constexpr int IDC_CHK_MINIMIZED = 1008;
 
 std::wstring Utf8ToWide(const std::string& utf8) {
     if (utf8.empty()) return {};
@@ -100,7 +101,7 @@ bool ExtractEmbeddedPayload(const std::filesystem::path& targetDir, uint64_t& to
     return true;
 }
 
-bool PerformInstall(const std::filesystem::path& installDir, bool startup, bool launchAfter, std::wstring& errOut) {
+bool PerformInstall(const std::filesystem::path& installDir, bool startup, bool startMinimized, bool launchAfter, std::wstring& errOut) {
     TerminateRunningByteOn();
 
     uint64_t totalKb = 0;
@@ -119,7 +120,8 @@ bool PerformInstall(const std::filesystem::path& installDir, bool startup, bool 
     HKEY hRun = nullptr;
     if (RegCreateKeyExW(HKEY_CURRENT_USER, kRunRegKey, 0, nullptr, 0, KEY_SET_VALUE, nullptr, &hRun, nullptr) == ERROR_SUCCESS) {
         if (startup) {
-            std::wstring cmd = L"\"" + exePath.wstring() + L"\" --minimized";
+            std::wstring cmd = L"\"" + exePath.wstring() + L"\"";
+            if (startMinimized) cmd += L" --minimized";
             RegSetValueExW(hRun, kRunValueName, 0, REG_SZ,
                 reinterpret_cast<const BYTE*>(cmd.c_str()),
                 static_cast<DWORD>((cmd.size() + 1) * sizeof(wchar_t)));
@@ -127,6 +129,24 @@ bool PerformInstall(const std::filesystem::path& installDir, bool startup, bool 
             RegDeleteValueW(hRun, kRunValueName);
         }
         RegCloseKey(hRun);
+    }
+
+    // Seed initial startup preferences only if config.json does not exist yet (preserve existing config on upgrade)
+    std::error_code ec;
+    const auto dataDir = GetUserDataDir();
+    if (!dataDir.empty()) {
+        const auto cfgPath = dataDir / L"config.json";
+        if (!std::filesystem::exists(cfgPath, ec) && (startup || startMinimized)) {
+            std::filesystem::create_directories(dataDir, ec);
+            std::ofstream cfgOut(cfgPath, std::ios::binary | std::ios::trunc);
+            if (cfgOut.is_open()) {
+                cfgOut << "{\n  \"general\": {\n    \"startWithWindows\": "
+                       << (startup ? "true" : "false")
+                       << ",\n    \"startMinimized\": "
+                       << (startMinimized ? "true" : "false")
+                       << "\n  }\n}\n";
+            }
+        }
     }
 
     // Add/Remove Programs Uninstall registration (upgrades cleanly preserve %LOCALAPPDATA%\ByteOn config)
@@ -153,7 +173,9 @@ bool PerformInstall(const std::filesystem::path& installDir, bool startup, bool 
     }
 
     if (launchAfter) {
-        ShellExecuteW(nullptr, L"open", exePath.c_str(), nullptr, installDir.c_str(), SW_SHOWNORMAL);
+        ShellExecuteW(nullptr, L"open", exePath.c_str(),
+            startMinimized ? L"--minimized" : nullptr,
+            installDir.c_str(), SW_SHOWNORMAL);
     }
     return true;
 }
@@ -163,6 +185,7 @@ struct SetupUiState {
     HFONT fontUi = nullptr;
     HWND editPath = nullptr;
     HWND chkStartup = nullptr;
+    HWND chkMinimized = nullptr;
     HWND chkLaunch = nullptr;
     HWND lblStatus = nullptr;
     std::filesystem::path installDir;
@@ -205,29 +228,35 @@ LRESULT CALLBACK SetupWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         SendMessageW(hBrowse, WM_SETFONT, reinterpret_cast<WPARAM>(st->fontUi), TRUE);
 
         st->chkStartup = CreateWindowW(L"BUTTON", L"Start ByteOn automatically when Windows starts",
-            WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX, 24, 152, 420, 24, hwnd,
+            WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX, 24, 150, 440, 24, hwnd,
             reinterpret_cast<HMENU>(static_cast<INT_PTR>(IDC_CHK_STARTUP)), nullptr, nullptr);
         SendMessageW(st->chkStartup, WM_SETFONT, reinterpret_cast<WPARAM>(st->fontUi), TRUE);
 
+        st->chkMinimized = CreateWindowW(L"BUTTON", L"Start minimized to tray (keep taskbar monitor active)",
+            WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX, 24, 178, 440, 24, hwnd,
+            reinterpret_cast<HMENU>(static_cast<INT_PTR>(IDC_CHK_MINIMIZED)), nullptr, nullptr);
+        SendMessageW(st->chkMinimized, WM_SETFONT, reinterpret_cast<WPARAM>(st->fontUi), TRUE);
+        SendMessageW(st->chkMinimized, BM_SETCHECK, BST_CHECKED, 0);
+
         st->chkLaunch = CreateWindowW(L"BUTTON", L"Launch ByteOn – System Monitor after installation",
-            WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX, 24, 180, 420, 24, hwnd,
+            WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX, 24, 206, 440, 24, hwnd,
             reinterpret_cast<HMENU>(static_cast<INT_PTR>(IDC_CHK_LAUNCH)), nullptr, nullptr);
         SendMessageW(st->chkLaunch, WM_SETFONT, reinterpret_cast<WPARAM>(st->fontUi), TRUE);
         SendMessageW(st->chkLaunch, BM_SETCHECK, BST_CHECKED, 0);
 
         st->lblStatus = CreateWindowW(L"STATIC",
             L"Existing configuration is preserved automatically during upgrades.",
-            WS_CHILD | WS_VISIBLE, 24, 218, 460, 20, hwnd,
+            WS_CHILD | WS_VISIBLE, 24, 244, 460, 20, hwnd,
             reinterpret_cast<HMENU>(static_cast<INT_PTR>(IDC_STATUS_LBL)), nullptr, nullptr);
         SendMessageW(st->lblStatus, WM_SETFONT, reinterpret_cast<WPARAM>(st->fontUi), TRUE);
 
         HWND hInst = CreateWindowW(L"BUTTON", L"Install",
-            WS_CHILD | WS_VISIBLE | BS_DEFPUSHBUTTON, 286, 254, 96, 32, hwnd,
+            WS_CHILD | WS_VISIBLE | BS_DEFPUSHBUTTON, 286, 282, 96, 32, hwnd,
             reinterpret_cast<HMENU>(static_cast<INT_PTR>(IDC_INSTALL_BTN)), nullptr, nullptr);
         SendMessageW(hInst, WM_SETFONT, reinterpret_cast<WPARAM>(st->fontUi), TRUE);
 
         HWND hCanc = CreateWindowW(L"BUTTON", L"Cancel",
-            WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 390, 254, 94, 32, hwnd,
+            WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 390, 282, 94, 32, hwnd,
             reinterpret_cast<HMENU>(static_cast<INT_PTR>(IDC_CANCEL_BTN)), nullptr, nullptr);
         SendMessageW(hCanc, WM_SETFONT, reinterpret_cast<WPARAM>(st->fontUi), TRUE);
         return 0;
@@ -259,11 +288,12 @@ LRESULT CALLBACK SetupWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
             wchar_t pathBuf[MAX_PATH * 2]{};
             GetWindowTextW(st->editPath, pathBuf, static_cast<DWORD>(std::size(pathBuf)));
             bool startup = (SendMessageW(st->chkStartup, BM_GETCHECK, 0, 0) == BST_CHECKED);
+            bool minimized = (SendMessageW(st->chkMinimized, BM_GETCHECK, 0, 0) == BST_CHECKED);
             bool launch = (SendMessageW(st->chkLaunch, BM_GETCHECK, 0, 0) == BST_CHECKED);
             SetWindowTextW(st->lblStatus, L"Installing ByteOn...");
             UpdateWindow(hwnd);
             std::wstring err;
-            if (PerformInstall(pathBuf, startup, launch, err)) {
+            if (PerformInstall(pathBuf, startup, minimized, launch, err)) {
                 MessageBoxW(hwnd, L"ByteOn – System Monitor installed successfully!", L"ByteOn Setup", MB_OK | MB_ICONINFORMATION);
                 DestroyWindow(hwnd);
             } else {
@@ -295,6 +325,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     bool silent = false;
     bool startup = false;
+    bool startMinimized = true;
     bool noLaunch = false;
     std::filesystem::path installDir = GetDefaultInstallDir();
 
@@ -302,6 +333,8 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
         std::wstring a = argv[i];
         if (a == L"/S" || a == L"-S" || a == L"--silent") silent = true;
         else if (a == L"/STARTUP") startup = true;
+        else if (a == L"/MINIMIZED") startMinimized = true;
+        else if (a == L"/NOMINIMIZED") startMinimized = false;
         else if (a == L"/NOSTART") noLaunch = true;
         else if (a.rfind(L"/D=", 0) == 0 && a.size() > 3) installDir = a.substr(3);
     }
@@ -309,7 +342,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
 
     if (silent) {
         std::wstring err;
-        bool ok = PerformInstall(installDir, startup, !noLaunch, err);
+        bool ok = PerformInstall(installDir, startup, startMinimized, !noLaunch, err);
         CoUninitialize();
         return ok ? 0 : 1;
     }
@@ -330,7 +363,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     RECT wa{};
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0);
     const int w = 524;
-    const int h = 340;
+    const int h = 370;
     HWND hwnd = CreateWindowExW(
         0,
         L"ByteOnSetupWizardClass",

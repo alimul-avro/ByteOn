@@ -1,5 +1,6 @@
 #include "../src/core/Json.h"
 #include "../src/core/RingBuffer.h"
+#include "../src/core/StartupManager.h"
 #include "../src/core/WinUtils.h"
 #include "../src/config/ConfigModel.h"
 #include "../src/config/PresetGallery.h"
@@ -346,6 +347,33 @@ int main(int argc, char** argv) {
         Check(!snap->gpu.adapters.empty(), "Live DXGI GPU adapter enumeration");
         Check(!snap->network.adapters.empty(), "Live GetIfTable2 network adapter enumeration");
         Check(!snap->storage.volumes.empty(), "Live storage volume enumeration");
+    }
+
+    // 10. StartupManager & startMinimized / startWithWindows persistence
+    {
+        Check(StartupManager::BuildCommandLine(L"C:\\ByteOn\\ByteOn.exe", true) == L"\"C:\\ByteOn\\ByteOn.exe\" --minimized",
+            "StartupManager builds --minimized command line");
+        Check(StartupManager::BuildCommandLine(L"C:\\ByteOn\\ByteOn.exe", false) == L"\"C:\\ByteOn\\ByteOn.exe\"",
+            "StartupManager builds non-minimized command line");
+
+        constexpr const wchar_t* kTmpRunName = L"ByteOnUnitTestTmp";
+        Check(StartupManager::SetEnabled(true, true, kTmpRunName), "StartupManager SetEnabled(true, true)");
+        Check(StartupManager::IsEnabled(kTmpRunName), "StartupManager IsEnabled returns true");
+        Check(StartupManager::IsMinimizedFlagSet(kTmpRunName), "StartupManager IsMinimizedFlagSet returns true");
+
+        Check(StartupManager::SetEnabled(true, false, kTmpRunName), "StartupManager SetEnabled(true, false)");
+        Check(StartupManager::IsEnabled(kTmpRunName) && !StartupManager::IsMinimizedFlagSet(kTmpRunName),
+            "StartupManager clears --minimized when disabled");
+
+        Check(StartupManager::SetEnabled(false, false, kTmpRunName), "StartupManager SetEnabled(false)");
+        Check(!StartupManager::IsEnabled(kTmpRunName), "StartupManager IsEnabled returns false after disable");
+
+        AppConfig cfg = AppConfig::MakeDefault();
+        cfg.general.startWithWindows = true;
+        cfg.general.startMinimized = true;
+        auto parsedCfg = AppConfig::FromJson(cfg.ToJson());
+        Check(parsedCfg.general.startWithWindows && parsedCfg.general.startMinimized,
+            "AppConfig persists startWithWindows and startMinimized");
     }
 
     std::cout << "=== Result: " << g_passed << " passed, " << g_failed << " failed ===\n";

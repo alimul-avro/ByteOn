@@ -45,7 +45,14 @@ bool AppController::Initialize(HINSTANCE hInst, bool startMinimized, int initial
     profileManager_.SetProfilesDir(dataDir_ / L"profiles");
     profileManager_.LoadProfiles();
 
+    std::error_code ec;
+    const bool hasExistingConfig = std::filesystem::exists(configPath_, ec);
     config_ = AppConfig::LoadFromFile(configPath_);
+    const bool regEnabled = StartupManager::IsEnabled();
+    config_.general.startWithWindows = regEnabled;
+    if (regEnabled && !hasExistingConfig) {
+        config_.general.startMinimized = StartupManager::IsMinimizedFlagSet();
+    }
     if (forceFloating) config_.floating.enabled = true;
     Logger::Instance().SetLevel(static_cast<LogLevel>(std::clamp(config_.advanced.logLevel, 0, 3)));
 
@@ -202,6 +209,7 @@ void AppController::OnConfigChanged(bool saveNow) {
     monitoring_.UpdateSettings(config_.monitoring);
     Logger::Instance().SetLevel(static_cast<LogLevel>(std::clamp(config_.advanced.logLevel, 0, 3)));
     if (saveNow) {
+        StartupManager::SetEnabled(config_.general.startWithWindows, config_.general.startMinimized);
         config_.SaveToFile(configPath_);
     }
     OnNewSnapshot();
@@ -327,6 +335,16 @@ void AppController::HandleTaskbarCommand(UINT cmd) {
     } else if (cmd == TaskbarMonitorWindow::CmdToggleTaskbar) {
         config_.taskbar.enabled = !config_.taskbar.enabled;
         OnConfigChanged(true);
+    } else if (cmd == TaskbarMonitorWindow::CmdToggleStartWithWindows) {
+        config_.general.startWithWindows = !config_.general.startWithWindows;
+        dashboardWnd_.State().statusBanner = config_.general.startWithWindows
+            ? L"Start with Windows enabled." : L"Start with Windows disabled.";
+        OnConfigChanged(true);
+    } else if (cmd == TaskbarMonitorWindow::CmdToggleStartMinimized) {
+        config_.general.startMinimized = !config_.general.startMinimized;
+        dashboardWnd_.State().statusBanner = config_.general.startMinimized
+            ? L"Start Minimized enabled." : L"Start Minimized disabled.";
+        OnConfigChanged(true);
     } else if (cmd == TaskbarMonitorWindow::CmdOpenTaskManager) {
         ShellExecuteW(nullptr, L"open", L"taskmgr.exe", nullptr, nullptr, SW_SHOWNORMAL);
     } else if (cmd == TaskbarMonitorWindow::CmdExitApp) {
@@ -355,6 +373,16 @@ void AppController::HandleTrayCommand(UINT cmd) {
         OnConfigChanged(true);
     } else if (cmd == TrayIconManager::CmdToggleFloating) {
         config_.floating.enabled = !config_.floating.enabled;
+        OnConfigChanged(true);
+    } else if (cmd == TrayIconManager::CmdToggleStartWithWindows) {
+        config_.general.startWithWindows = !config_.general.startWithWindows;
+        dashboardWnd_.State().statusBanner = config_.general.startWithWindows
+            ? L"Start with Windows enabled." : L"Start with Windows disabled.";
+        OnConfigChanged(true);
+    } else if (cmd == TrayIconManager::CmdToggleStartMinimized) {
+        config_.general.startMinimized = !config_.general.startMinimized;
+        dashboardWnd_.State().statusBanner = config_.general.startMinimized
+            ? L"Start Minimized enabled." : L"Start Minimized disabled.";
         OnConfigChanged(true);
     } else if (cmd == TrayIconManager::CmdOpenSettings) {
         dashboardWnd_.Show(DashboardPage::Settings);

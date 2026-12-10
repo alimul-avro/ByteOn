@@ -308,6 +308,8 @@ void TaskbarMonitorWindow::ShowContextMenu(POINT screenPt) {
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING | (cfg_.floating.enabled ? MF_CHECKED : 0), CmdToggleFloating, L"Floating Desktop Monitor");
     AppendMenuW(menu, MF_STRING | (cfg_.taskbar.enabled ? MF_CHECKED : 0), CmdToggleTaskbar, L"Show Taskbar Monitor");
+    AppendMenuW(menu, MF_STRING | (cfg_.general.startWithWindows ? MF_CHECKED : 0), CmdToggleStartWithWindows, L"Start with Windows");
+    AppendMenuW(menu, MF_STRING | (cfg_.general.startMinimized ? MF_CHECKED : 0), CmdToggleStartMinimized, L"Start Minimized");
 
     std::vector<std::pair<std::string, std::string>> profiles, themes;
     if (onMenuPopulate_) onMenuPopulate_(profiles, themes);

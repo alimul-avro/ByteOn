@@ -25,6 +25,8 @@ public:
         CmdOpenSettings = 44004,
         CmdBatteryDetails = 44005,
         CmdExit = 44006,
+        CmdToggleStartWithWindows = 44007,
+        CmdToggleStartMinimized = 44008,
         CmdProfileBase = 45000,
         CmdThemeBase = 46000
     };

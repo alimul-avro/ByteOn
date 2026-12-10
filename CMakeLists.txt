@@ -116,6 +116,9 @@ set_target_properties(ByteOnPacker PROPERTIES
 
 option(BYTEON_BUILD_SETUP "Build ByteOnSetup embedding build/payload.bin" OFF)
 if(BYTEON_BUILD_SETUP)
+    set_source_files_properties(resources/Setup.rc PROPERTIES
+        OBJECT_DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/payload.bin"
+    )
     add_executable(ByteOnSetup WIN32
         src/installer/InstallerMain.cpp
         resources/Setup.rc

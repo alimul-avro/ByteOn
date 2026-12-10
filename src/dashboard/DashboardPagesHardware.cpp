@@ -97,11 +97,13 @@ float DashboardPages::RenderOverview(ID2D1RenderTarget* rt, float x, float y, fl
     const auto& s = *st.snapshot;
     const auto& ds = st.config->typography.ResolveFor(FontTarget::Dashboard);
 
-    // Quick status & controls bar
-    D2D1_RECT_F barRc = D2D1::RectF(x, curY, x + w, curY + 54.0f);
+    // Quick status & controls bar (2x2 grid: Monitor toggles + Startup options)
+    D2D1_RECT_F barRc = D2D1::RectF(x, curY, x + w, curY + 104.0f);
     UiToolkit::DrawCard(rt, barRc, st.activeTheme);
     bool tbOn = st.config->taskbar.enabled;
     bool flOn = st.config->floating.enabled;
+    bool swOn = st.config->general.startWithWindows;
+    bool smOn = st.config->general.startMinimized;
     const float halfW = (w - 48.0f) * 0.5f;
     if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 16, curY + 8, x + 16 + halfW, curY + 46),
             L"Taskbar Monitor", L"Show live telemetry in Windows taskbar", tbOn, st.activeTheme, st.config->typography, in)) {
@@ -113,7 +115,19 @@ float DashboardPages::RenderOverview(ID2D1RenderTarget* rt, float x, float y, fl
         st.config->floating.enabled = flOn;
         if (st.onConfigChanged) st.onConfigChanged();
     }
-    curY += 68.0f;
+    if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 16, curY + 56, x + 16 + halfW, curY + 94),
+            L"Start with Windows", L"Launch automatically on Windows sign-in", swOn, st.activeTheme, st.config->typography, in)) {
+        st.config->general.startWithWindows = swOn;
+        st.statusBanner = swOn ? L"Start with Windows enabled." : L"Start with Windows disabled.";
+        if (st.onConfigChanged) st.onConfigChanged();
+    }
+    if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 32 + halfW, curY + 56, x + w - 16, curY + 94),
+            L"Start Minimized", L"Start hidden in tray while taskbar monitor runs", smOn, st.activeTheme, st.config->typography, in)) {
+        st.config->general.startMinimized = smOn;
+        st.statusBanner = smOn ? L"Start Minimized enabled." : L"Start Minimized disabled.";
+        if (st.onConfigChanged) st.onConfigChanged();
+    }
+    curY += 118.0f;
 
     // 2-column grid of metric cards
     const float gap = 14.0f;

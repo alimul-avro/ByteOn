@@ -690,16 +690,16 @@ float DashboardPages::RenderSettings(ID2D1RenderTarget* rt, float x, float y, fl
         if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 16, gy, x + w - 16, gy + 36),
                 L"Start with Windows", L"Launch ByteOn automatically when you sign in (HKCU Run, no services)",
                 st.config->general.startWithWindows, st.activeTheme, st.config->typography, in)) {
-            StartupManager::SetEnabled(st.config->general.startWithWindows, st.config->general.startMinimized);
+            st.statusBanner = st.config->general.startWithWindows
+                ? L"Start with Windows enabled." : L"Start with Windows disabled.";
             changed();
         }
         gy += 42.0f;
         if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 16, gy, x + w - 16, gy + 36),
                 L"Start Minimized to Tray", L"Keep Dashboard hidden on startup while Taskbar Monitor remains active",
                 st.config->general.startMinimized, st.activeTheme, st.config->typography, in)) {
-            if (st.config->general.startWithWindows) {
-                StartupManager::SetEnabled(true, st.config->general.startMinimized);
-            }
+            st.statusBanner = st.config->general.startMinimized
+                ? L"Start Minimized enabled." : L"Start Minimized disabled.";
             changed();
         }
         gy += 42.0f;
