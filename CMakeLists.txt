@@ -46,6 +46,10 @@ set(BYTEON_CORE_SOURCES
     src/config/PresetGallery.cpp
     src/taskbar/TaskbarRenderer.cpp
     src/taskbar/TaskbarMonitorWindow.cpp
+    src/dashboard/UiToolkit.cpp
+    src/dashboard/DashboardPagesHardware.cpp
+    src/dashboard/DashboardPagesCustom.cpp
+    src/dashboard/DashboardWindow.cpp
 )
 
 add_library(byteon_core STATIC ${BYTEON_CORE_SOURCES})

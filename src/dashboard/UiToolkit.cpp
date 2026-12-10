@@ -1,0 +1,409 @@
+#include "UiToolkit.h"
+#include "../core/WinUtils.h"
+#include "../graphics/D2DContext.h"
+#include "../typography/TypographyEngine.h"
+
+#include <commdlg.h>
+#include <wrl/client.h>
+#include <algorithm>
+#include <cstdio>
+
+namespace byteon {
+
+namespace {
+bool PointInRect(float x, float y, const D2D1_RECT_F& r) {
+    return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+}
+} // namespace
+
+void UiToolkit::DrawLabel(
+    ID2D1RenderTarget* rt,
+    const std::wstring& text,
+    const D2D1_RECT_F& rect,
+    ColorRGBA color,
+    const FontSpec& spec,
+    float overridePt,
+    int overrideWeight,
+    DWRITE_TEXT_ALIGNMENT hAlign,
+    DWRITE_PARAGRAPH_ALIGNMENT vAlign,
+    bool wrap) {
+    if (!rt || text.empty()) return;
+    const float w = std::max(1.0f, rect.right - rect.left);
+    const float h = std::max(1.0f, rect.bottom - rect.top);
+    auto layout = TypographyEngine::Instance().CreateLayout(
+        text, spec, w, h, hAlign, vAlign, overridePt, overrideWeight, wrap);
+    if (!layout) return;
+    Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> br;
+    rt->CreateSolidColorBrush(ToD2D(color), &br);
+    if (br) rt->DrawTextLayout(D2D1::Point2F(rect.left, rect.top), layout.Get(), br.Get());
+}
+
+void UiToolkit::DrawCard(
+    ID2D1RenderTarget* rt,
+    const D2D1_RECT_F& rect,
+    const ThemeDefinition& theme,
+    bool altSurface,
+    bool highlighted) {
+    if (!rt) return;
+    Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> br;
+    const float rad = std::max(6.0f, theme.style.cornerRadius);
+    ColorRGBA bg = altSurface ? theme.palette.surfaceAlt : theme.palette.surface;
+    rt->CreateSolidColorBrush(ToD2D(bg), &br);
+    rt->FillRoundedRectangle(D2D1::RoundedRect(rect, rad, rad), br.Get());
+
+    ColorRGBA borderCol = highlighted ? theme.palette.accent : theme.palette.border;
+    float bw = highlighted ? 1.5f : std::max(1.0f, theme.style.borderThickness);
+    rt->CreateSolidColorBrush(ToD2D(borderCol.WithOpacity(highlighted ? 0.95f : 0.7f)), &br);
+    rt->DrawRoundedRectangle(D2D1::RoundedRect(rect, rad, rad), br.Get(), bw);
+}
+
+void UiToolkit::DrawProgressBar(
+    ID2D1RenderTarget* rt,
+    const D2D1_RECT_F& rect,
+    float progress01,
+    ColorRGBA fillColor,
+    const ThemeDefinition& theme) {
+    if (!rt) return;
+    progress01 = std::clamp(progress01, 0.0f, 1.0f);
+    const float h = rect.bottom - rect.top;
+    const float r = std::min(4.0f, h * 0.5f);
+    Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> br;
+    rt->CreateSolidColorBrush(ToD2D(theme.palette.surfaceAlt), &br);
+    rt->FillRoundedRectangle(D2D1::RoundedRect(rect, r, r), br.Get());
+    rt->CreateSolidColorBrush(ToD2D(theme.palette.border.WithOpacity(0.5f)), &br);
+    rt->DrawRoundedRectangle(D2D1::RoundedRect(rect, r, r), br.Get(), 0.75f);
+
+    const float fillW = (rect.right - rect.left) * progress01;
+    if (fillW > 1.0f) {
+        rt->CreateSolidColorBrush(ToD2D(fillColor), &br);
+        rt->FillRoundedRectangle(D2D1::RoundedRect(
+            D2D1::RectF(rect.left, rect.top, rect.left + fillW, rect.bottom), r, r), br.Get());
+    }
+}
+
+bool UiToolkit::DrawButton(
+    ID2D1RenderTarget* rt,
+    const D2D1_RECT_F& rect,
+    const std::wstring& label,
+    const ThemeDefinition& theme,
+    const TypographyConfig& typo,
+    UiInputState& input,
+    bool primary,
+    bool active,
+    bool danger,
+    float fontPt) {
+    const bool hovered = !input.consumed && PointInRect(input.mouseX, input.mouseY, rect);
+    const bool clicked = hovered && input.mouseJustReleased;
+    if (clicked) input.consumed = true;
+
+    ColorRGBA bg = theme.palette.surfaceAlt;
+    ColorRGBA fg = theme.palette.foreground;
+    ColorRGBA brd = theme.palette.border;
+
+    if (danger) {
+        bg = hovered ? theme.palette.statusCritical : theme.palette.statusCritical.WithOpacity(0.18f);
+        fg = hovered ? ColorRGBA(255, 255, 255, 255) : theme.palette.statusCritical;
+        brd = theme.palette.statusCritical.WithOpacity(0.6f);
+    } else if (primary) {
+        bg = hovered ? theme.palette.accentHover : theme.palette.accent;
+        fg = ColorRGBA(255, 255, 255, 255);
+        brd = bg;
+    } else if (active) {
+        bg = theme.palette.active;
+        brd = theme.palette.accent;
+    } else if (hovered) {
+        bg = theme.palette.hover;
+    }
+
+    Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> br;
+    const float rad = std::min(6.0f, (rect.bottom - rect.top) * 0.45f);
+    rt->CreateSolidColorBrush(ToD2D(bg), &br);
+    rt->FillRoundedRectangle(D2D1::RoundedRect(rect, rad, rad), br.Get());
+    rt->CreateSolidColorBrush(ToD2D(brd), &br);
+    rt->DrawRoundedRectangle(D2D1::RoundedRect(rect, rad, rad), br.Get(), 1.0f);
+
+    DrawLabel(rt, label, D2D1::RectF(rect.left + 8, rect.top, rect.right - 8, rect.bottom),
+        fg, typo.ResolveFor(FontTarget::Dashboard), fontPt, primary || active ? 600 : 500,
+        DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+    return clicked;
+}
+
+bool UiToolkit::DrawToggle(
+    ID2D1RenderTarget* rt,
+    const D2D1_RECT_F& rowRect,
+    const std::wstring& label,
+    const std::wstring& desc,
+    bool& value,
+    const ThemeDefinition& theme,
+    const TypographyConfig& typo,
+    UiInputState& input) {
+    const float pillW = 42.0f;
+    const float pillH = 22.0f;
+    const float cy = (rowRect.top + rowRect.bottom) * 0.5f;
+    D2D1_RECT_F pill = D2D1::RectF(rowRect.right - pillW, cy - pillH * 0.5f, rowRect.right, cy + pillH * 0.5f);
+
+    const bool hovered = !input.consumed && PointInRect(input.mouseX, input.mouseY, rowRect);
+    bool changed = false;
+    if (hovered && input.mouseJustReleased) {
+        value = !value;
+        changed = true;
+        input.consumed = true;
+    }
+
+    const FontSpec& ds = typo.ResolveFor(FontTarget::Dashboard);
+    if (desc.empty()) {
+        DrawLabel(rt, label, D2D1::RectF(rowRect.left, rowRect.top, pill.left - 12, rowRect.bottom),
+            theme.palette.foreground, ds, 10.0f, 500);
+    } else {
+        DrawLabel(rt, label, D2D1::RectF(rowRect.left, rowRect.top + 2, pill.left - 12, cy + 2),
+            theme.palette.foreground, ds, 10.0f, 500);
+        DrawLabel(rt, desc, D2D1::RectF(rowRect.left, cy + 1, pill.left - 12, rowRect.bottom),
+            theme.palette.secondaryText, ds, 8.5f, 400);
+    }
+
+    Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> br;
+    ColorRGBA trackCol = value ? theme.palette.accent : theme.palette.surfaceAlt;
+    if (hovered) trackCol = value ? theme.palette.accentHover : theme.palette.hover;
+    rt->CreateSolidColorBrush(ToD2D(trackCol), &br);
+    rt->FillRoundedRectangle(D2D1::RoundedRect(pill, pillH * 0.5f, pillH * 0.5f), br.Get());
+
+    if (!value) {
+        rt->CreateSolidColorBrush(ToD2D(theme.palette.border), &br);
+        rt->DrawRoundedRectangle(D2D1::RoundedRect(pill, pillH * 0.5f, pillH * 0.5f), br.Get(), 1.2f);
+    }
+
+    const float thumbR = 7.5f;
+    const float thumbX = value ? (pill.right - 11.0f) : (pill.left + 11.0f);
+    rt->CreateSolidColorBrush(ToD2D(value ? ColorRGBA(255, 255, 255, 255) : theme.palette.secondaryText), &br);
+    rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(thumbX, cy), thumbR, thumbR), br.Get());
+
+    return changed;
+}
+
+bool UiToolkit::DrawSlider(
+    ID2D1RenderTarget* rt,
+    int id,
+    const D2D1_RECT_F& rowRect,
+    const std::wstring& label,
+    float& value,
+    float minVal,
+    float maxVal,
+    const std::wstring& suffix,
+    int decimals,
+    const ThemeDefinition& theme,
+    const TypographyConfig& typo,
+    UiInputState& input) {
+    const float labelW = std::min(190.0f, (rowRect.right - rowRect.left) * 0.42f);
+    const float valW = 68.0f;
+    D2D1_RECT_F trackHit = D2D1::RectF(rowRect.left + labelW + 8, rowRect.top, rowRect.right - valW - 8, rowRect.bottom);
+    const float trackW = std::max(40.0f, trackHit.right - trackHit.left);
+    const float cy = (rowRect.top + rowRect.bottom) * 0.5f;
+
+    bool changed = false;
+    if (!input.consumed && input.mouseJustPressed && PointInRect(input.mouseX, input.mouseY, trackHit)) {
+        input.activeSliderId = id;
+        input.consumed = true;
+    }
+    if (input.activeSliderId == id && input.mouseDown) {
+        float t = std::clamp((input.mouseX - trackHit.left) / trackW, 0.0f, 1.0f);
+        float nv = minVal + t * (maxVal - minVal);
+        if (decimals == 0) nv = std::round(nv);
+        if (nv != value) {
+            value = nv;
+            changed = true;
+        }
+        input.consumed = true;
+    }
+    if (input.activeSliderId == id && input.mouseJustReleased) {
+        input.activeSliderId = 0;
+    }
+
+    const FontSpec& ds = typo.ResolveFor(FontTarget::Dashboard);
+    DrawLabel(rt, label, D2D1::RectF(rowRect.left, rowRect.top, rowRect.left + labelW, rowRect.bottom),
+        theme.palette.foreground, ds, 9.5f, 500);
+
+    float t = (maxVal > minVal) ? std::clamp((value - minVal) / (maxVal - minVal), 0.0f, 1.0f) : 0.0f;
+    D2D1_RECT_F bar = D2D1::RectF(trackHit.left, cy - 2.5f, trackHit.right, cy + 2.5f);
+    Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> br;
+    rt->CreateSolidColorBrush(ToD2D(theme.palette.border), &br);
+    rt->FillRoundedRectangle(D2D1::RoundedRect(bar, 2.5f, 2.5f), br.Get());
+
+    float thumbX = trackHit.left + t * trackW;
+    rt->CreateSolidColorBrush(ToD2D(theme.palette.accent), &br);
+    rt->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(bar.left, bar.top, thumbX, bar.bottom), 2.5f, 2.5f), br.Get());
+
+    rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(thumbX, cy), 7.5f, 7.5f), br.Get());
+    rt->CreateSolidColorBrush(ToD2D(ColorRGBA(255, 255, 255, 255)), &br);
+    rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(thumbX, cy), 4.0f, 4.0f), br.Get());
+
+    wchar_t buf[64];
+    std::swprintf(buf, std::size(buf), L"%.*f%s", decimals, value, suffix.c_str());
+    DrawLabel(rt, buf, D2D1::RectF(trackHit.right + 8, rowRect.top, rowRect.right, rowRect.bottom),
+        theme.palette.secondaryText, ds, 9.5f, 600, DWRITE_TEXT_ALIGNMENT_TRAILING);
+
+    return changed;
+}
+
+static UiToolkit::DropdownPopupState g_activeDropdown;
+
+void UiToolkit::DrawDropdown(
+    ID2D1RenderTarget* rt,
+    int id,
+    const D2D1_RECT_F& rect,
+    const std::vector<std::wstring>& options,
+    int selectedIndex,
+    const ThemeDefinition& theme,
+    const TypographyConfig& typo,
+    UiInputState& input,
+    std::function<void(int)> onSelect) {
+    const bool hovered = !input.consumed && PointInRect(input.mouseX, input.mouseY, rect);
+    const bool isOpen = (input.openDropdownId == id);
+    if (hovered && input.mouseJustReleased) {
+        input.openDropdownId = isOpen ? 0 : id;
+        input.consumed = true;
+    }
+
+    Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> br;
+    rt->CreateSolidColorBrush(ToD2D(hovered ? theme.palette.hover : theme.palette.surfaceAlt), &br);
+    rt->FillRoundedRectangle(D2D1::RoundedRect(rect, 6.0f, 6.0f), br.Get());
+    rt->CreateSolidColorBrush(ToD2D(isOpen ? theme.palette.accent : theme.palette.border), &br);
+    rt->DrawRoundedRectangle(D2D1::RoundedRect(rect, 6.0f, 6.0f), br.Get(), isOpen ? 1.5f : 1.0f);
+
+    std::wstring curText = (selectedIndex >= 0 && selectedIndex < static_cast<int>(options.size()))
+        ? options[static_cast<size_t>(selectedIndex)] : L"Select...";
+    DrawLabel(rt, curText, D2D1::RectF(rect.left + 10, rect.top, rect.right - 24, rect.bottom),
+        theme.palette.foreground, typo.ResolveFor(FontTarget::Dashboard), 9.5f, 500);
+
+    // Chevron
+    const float cx = rect.right - 14.0f;
+    const float cy = (rect.top + rect.bottom) * 0.5f;
+    rt->CreateSolidColorBrush(ToD2D(theme.palette.secondaryText), &br);
+    rt->DrawLine(D2D1::Point2F(cx - 4, cy - 2), D2D1::Point2F(cx, cy + 2), br.Get(), 1.5f);
+    rt->DrawLine(D2D1::Point2F(cx, cy + 2), D2D1::Point2F(cx + 4, cy - 2), br.Get(), 1.5f);
+
+    if (input.openDropdownId == id) {
+        g_activeDropdown.id = id;
+        g_activeDropdown.anchorRect = rect;
+        g_activeDropdown.options = options;
+        g_activeDropdown.selectedIndex = selectedIndex;
+        g_activeDropdown.onSelect = std::move(onSelect);
+    }
+}
+
+void UiToolkit::DrawOpenDropdownPopup(
+    ID2D1RenderTarget* rt,
+    float viewportW,
+    float viewportH,
+    DropdownPopupState& /*popup*/,
+    const ThemeDefinition& theme,
+    const TypographyConfig& typo,
+    UiInputState& input) {
+    if (input.openDropdownId == 0 || g_activeDropdown.id != input.openDropdownId) return;
+
+    const auto& opts = g_activeDropdown.options;
+    if (opts.empty()) {
+        input.openDropdownId = 0;
+        return;
+    }
+
+    const float itemH = 28.0f;
+    const float maxPopupH = std::min(260.0f, viewportH - 40.0f);
+    const float popH = std::min(maxPopupH, static_cast<float>(opts.size()) * itemH + 8.0f);
+    const float popW = std::max(160.0f, g_activeDropdown.anchorRect.right - g_activeDropdown.anchorRect.left);
+
+    float top = g_activeDropdown.anchorRect.bottom + 4.0f;
+    if (top + popH > viewportH - 12.0f) {
+        top = std::max(12.0f, g_activeDropdown.anchorRect.top - popH - 4.0f);
+    }
+    float left = std::clamp(g_activeDropdown.anchorRect.left, 8.0f, std::max(8.0f, viewportW - popW - 8.0f));
+    D2D1_RECT_F popRect = D2D1::RectF(left, top, left + popW, top + popH);
+
+    Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> br;
+    rt->CreateSolidColorBrush(ToD2D(theme.palette.surface), &br);
+    rt->FillRoundedRectangle(D2D1::RoundedRect(popRect, 8.0f, 8.0f), br.Get());
+    rt->CreateSolidColorBrush(ToD2D(theme.palette.accent.WithOpacity(0.8f)), &br);
+    rt->DrawRoundedRectangle(D2D1::RoundedRect(popRect, 8.0f, 8.0f), br.Get(), 1.25f);
+
+    const int maxVisible = std::max(1, static_cast<int>((popH - 8.0f) / itemH));
+    int startIdx = 0;
+    if (static_cast<int>(opts.size()) > maxVisible) {
+        startIdx = std::clamp(g_activeDropdown.selectedIndex - maxVisible / 2, 0,
+            static_cast<int>(opts.size()) - maxVisible);
+    }
+
+    rt->PushAxisAlignedClip(popRect, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+    float y = popRect.top + 4.0f;
+    for (int i = startIdx; i < static_cast<int>(opts.size()) && i < startIdx + maxVisible; ++i) {
+        D2D1_RECT_F ir = D2D1::RectF(popRect.left + 4.0f, y, popRect.right - 4.0f, y + itemH);
+        const bool hov = PointInRect(input.mouseX, input.mouseY, ir);
+        const bool sel = (i == g_activeDropdown.selectedIndex);
+        if (hov || sel) {
+            rt->CreateSolidColorBrush(ToD2D(hov ? theme.palette.hover : theme.palette.selection), &br);
+            rt->FillRoundedRectangle(D2D1::RoundedRect(ir, 5.0f, 5.0f), br.Get());
+        }
+        DrawLabel(rt, opts[static_cast<size_t>(i)], D2D1::RectF(ir.left + 8, ir.top, ir.right - 8, ir.bottom),
+            sel ? theme.palette.accent : theme.palette.foreground,
+            typo.ResolveFor(FontTarget::Dashboard), 9.5f, sel ? 600 : 400);
+
+        if (hov && input.mouseJustReleased) {
+            if (g_activeDropdown.onSelect) g_activeDropdown.onSelect(i);
+            input.openDropdownId = 0;
+            input.consumed = true;
+        }
+        y += itemH;
+    }
+    rt->PopAxisAlignedClip();
+
+    if (input.mouseJustReleased && !PointInRect(input.mouseX, input.mouseY, popRect) &&
+        !PointInRect(input.mouseX, input.mouseY, g_activeDropdown.anchorRect)) {
+        input.openDropdownId = 0;
+    } else if (PointInRect(input.mouseX, input.mouseY, popRect)) {
+        input.consumed = true;
+    }
+}
+
+bool UiToolkit::DrawColorRow(
+    ID2D1RenderTarget* rt,
+    HWND parentHwnd,
+    const D2D1_RECT_F& rect,
+    const std::wstring& label,
+    ColorRGBA& color,
+    const ThemeDefinition& theme,
+    const TypographyConfig& typo,
+    UiInputState& input) {
+    DrawLabel(rt, label, D2D1::RectF(rect.left, rect.top, rect.right - 130, rect.bottom),
+        theme.palette.foreground, typo.ResolveFor(FontTarget::Dashboard), 9.5f, 500);
+
+    D2D1_RECT_F swatch = D2D1::RectF(rect.right - 120, rect.top + 4, rect.right - 88, rect.bottom - 4);
+    Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> br;
+    rt->CreateSolidColorBrush(ToD2D(color), &br);
+    rt->FillRoundedRectangle(D2D1::RoundedRect(swatch, 4.0f, 4.0f), br.Get());
+    rt->CreateSolidColorBrush(ToD2D(theme.palette.border), &br);
+    rt->DrawRoundedRectangle(D2D1::RoundedRect(swatch, 4.0f, 4.0f), br.Get(), 1.0f);
+
+    std::wstring hexW = Utf8ToWide(color.ToHex(false));
+    D2D1_RECT_F btnRect = D2D1::RectF(rect.right - 82, rect.top + 2, rect.right, rect.bottom - 2);
+    if (DrawButton(rt, btnRect, hexW, theme, typo, input, false, false, false, 8.5f)) {
+        static COLORREF customCols[16]{
+            RGB(37, 99, 235), RGB(6, 182, 212), RGB(34, 211, 238), RGB(16, 185, 129),
+            RGB(168, 85, 247), RGB(249, 115, 22), RGB(239, 68, 68), RGB(15, 23, 42),
+            RGB(255, 255, 255), RGB(0, 0, 0), RGB(34, 197, 94), RGB(236, 72, 153),
+            RGB(250, 204, 21), RGB(56, 189, 248), RGB(148, 163, 184), RGB(51, 65, 85)
+        };
+        CHOOSECOLORW cc{};
+        cc.lStructSize = sizeof(cc);
+        cc.hwndOwner = parentHwnd;
+        cc.rgbResult = RGB(color.r, color.g, color.b);
+        cc.lpCustColors = customCols;
+        cc.Flags = CC_FULLOPEN | CC_RGBINIT;
+        if (ChooseColorW(&cc)) {
+            color.r = GetRValue(cc.rgbResult);
+            color.g = GetGValue(cc.rgbResult);
+            color.b = GetBValue(cc.rgbResult);
+            return true;
+        }
+    }
+    return false;
+}
+
+} // namespace byteon
