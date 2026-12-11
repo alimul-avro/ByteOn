@@ -406,4 +406,103 @@ bool UiToolkit::DrawColorRow(
     return false;
 }
 
+bool UiToolkit::DrawSearchBox(
+    ID2D1RenderTarget* rt,
+    int id,
+    const D2D1_RECT_F& rect,
+    std::wstring& text,
+    const std::wstring& placeholder,
+    const ThemeDefinition& theme,
+    const TypographyConfig& typo,
+    UiInputState& input) {
+    bool textChanged = false;
+    const bool hovered = !input.consumed && PointInRect(input.mouseX, input.mouseY, rect);
+    const D2D1_RECT_F clearRc = D2D1::RectF(rect.right - 28.0f, rect.top + 3.0f, rect.right - 4.0f, rect.bottom - 3.0f);
+    const bool overClear = !text.empty() && !input.consumed && PointInRect(input.mouseX, input.mouseY, clearRc);
+
+    if (input.mouseJustReleased) {
+        if (overClear) {
+            text.clear();
+            textChanged = true;
+            input.focusedTextId = id;
+            input.consumed = true;
+        } else if (hovered) {
+            input.focusedTextId = id;
+            input.consumed = true;
+        } else if (input.focusedTextId == id) {
+            input.focusedTextId = 0;
+        }
+    }
+
+    const bool focused = (input.focusedTextId == id);
+    if (focused) {
+        if (input.keyEscape) {
+            if (!text.empty()) {
+                text.clear();
+                textChanged = true;
+            } else {
+                input.focusedTextId = 0;
+            }
+            input.keyEscape = false;
+        }
+        if (input.keyBackspace && !text.empty()) {
+            text.pop_back();
+            textChanged = true;
+            input.keyBackspace = false;
+        }
+        if (!input.typedChars.empty()) {
+            for (wchar_t ch : input.typedChars) {
+                if (ch >= 0x20 && text.size() < 64) {
+                    text.push_back(ch);
+                    textChanged = true;
+                }
+            }
+            input.typedChars.clear();
+        }
+    }
+
+    Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> br;
+    const float rad = std::clamp(theme.style.cornerRadius * 0.7f, 4.0f, 8.0f);
+    rt->CreateSolidColorBrush(ToD2D(theme.palette.surfaceAlt), &br);
+    rt->FillRoundedRectangle(D2D1::RoundedRect(rect, rad, rad), br.Get());
+
+    ColorRGBA brdCol = focused ? theme.palette.accent : (hovered ? theme.palette.border.WithOpacity(0.95f) : theme.palette.border);
+    rt->CreateSolidColorBrush(ToD2D(brdCol), &br);
+    rt->DrawRoundedRectangle(D2D1::RoundedRect(rect, rad, rad), br.Get(), focused ? 1.5f : 1.0f);
+
+    // Search magnifying glass glyph on left
+    const float cy = (rect.top + rect.bottom) * 0.5f;
+    const float gx = rect.left + 14.0f;
+    rt->CreateSolidColorBrush(ToD2D(focused ? theme.palette.accent : theme.palette.secondaryText), &br);
+    rt->DrawEllipse(D2D1::Ellipse(D2D1::Point2F(gx, cy - 1.0f), 4.5f, 4.5f), br.Get(), 1.35f);
+    rt->DrawLine(D2D1::Point2F(gx + 3.2f, cy + 2.2f), D2D1::Point2F(gx + 6.4f, cy + 5.4f), br.Get(), 1.45f);
+
+    const float textLeft = rect.left + 28.0f;
+    const float textRight = text.empty() ? (rect.right - 10.0f) : (clearRc.left - 4.0f);
+    const FontSpec& ds = typo.ResolveFor(FontTarget::Dashboard);
+
+    if (text.empty()) {
+        DrawLabel(rt, placeholder, D2D1::RectF(textLeft, rect.top, textRight, rect.bottom),
+            theme.palette.secondaryText.WithOpacity(0.8f), ds, 9.0f, 400);
+        if (focused) {
+            rt->CreateSolidColorBrush(ToD2D(theme.palette.accent), &br);
+            rt->FillRectangle(D2D1::RectF(textLeft, rect.top + 6.0f, textLeft + 1.5f, rect.bottom - 6.0f), br.Get());
+        }
+    } else {
+        std::wstring display = text;
+        if (focused) display += L"|";
+        DrawLabel(rt, display, D2D1::RectF(textLeft, rect.top, textRight, rect.bottom),
+            theme.palette.foreground, ds, 9.2f, 500);
+
+        if (overClear) {
+            rt->CreateSolidColorBrush(ToD2D(theme.palette.hover), &br);
+            rt->FillRoundedRectangle(D2D1::RoundedRect(clearRc, 4.0f, 4.0f), br.Get());
+        }
+        DrawLabel(rt, L"×", clearRc,
+            overClear ? theme.palette.foreground : theme.palette.secondaryText,
+            ds, 10.5f, 600, DWRITE_TEXT_ALIGNMENT_CENTER);
+    }
+    return textChanged;
+}
+
 } // namespace byteon

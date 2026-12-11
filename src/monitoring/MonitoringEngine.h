@@ -24,6 +24,7 @@ class PowerMonitor;
 
 struct MonitoringSettings {
     int refreshIntervalMs = 1000;
+    bool lowEndMode = false;
     bool enableCpu = true;
     bool enableRam = true;
     bool enableGpu = true;
@@ -60,9 +61,12 @@ public:
     void OnPowerSuspend();
     void OnPowerResume();
 
+    void SetProcessesViewActive(bool active);
+    void RequestImmediateSample();
+
 private:
     void WorkerLoop();
-    void CollectTick();
+    void CollectTick(bool forceProcesses = false);
 
     mutable std::mutex stateMutex_;
     MonitoringSettings settings_;
@@ -81,6 +85,8 @@ private:
     std::atomic<bool> running_{false};
     std::atomic<bool> suspended_{false};
     std::atomic<bool> needsReinit_{false};
+    std::atomic<bool> processesViewActive_{false};
+    std::atomic<bool> immediateSampleRequested_{false};
     std::condition_variable cv_;
     std::mutex cvMutex_;
     std::thread worker_;

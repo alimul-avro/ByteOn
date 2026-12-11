@@ -518,6 +518,10 @@ TaskbarLayoutMetrics TaskbarRenderer::Render(
                     GraphRenderConfig miniCfg = cfg.graphs;
                     miniCfg.style = GraphVisualStyle::Mini;
                     miniCfg.showGrid = false;
+                    if (cfg.monitoring.lowEndMode) {
+                        miniCfg.smoothCurves = false;
+                        miniCfg.gradientFill = false;
+                    }
                     GraphRenderer::Draw(rt, gRect, {{cm.content.history, cm.content.metricColor}}, 0.0f, cm.content.historyMax, miniCfg, theme, true);
                 }
             }

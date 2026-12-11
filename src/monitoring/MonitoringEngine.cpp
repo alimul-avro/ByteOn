@@ -35,7 +35,7 @@ MonitoringEngine::~MonitoringEngine() {
 
 void MonitoringEngine::Start() {
     if (running_.exchange(true)) return;
-    CollectTick();
+    CollectTick(true);
     worker_ = std::thread(&MonitoringEngine::WorkerLoop, this);
     LOG_INFO("MonitoringEngine", "Started monitoring worker thread");
 }
@@ -72,7 +72,7 @@ std::shared_ptr<const SystemSnapshot> MonitoringEngine::GetLatestSnapshot() cons
 }
 
 void MonitoringEngine::SampleOnceNow() {
-    CollectTick();
+    CollectTick(true);
 }
 
 uint64_t MonitoringEngine::Subscribe(SnapshotCallback cb) {
@@ -101,24 +101,43 @@ void MonitoringEngine::OnPowerResume() {
     LOG_INFO("MonitoringEngine", "Power resume received; scheduling reinit");
 }
 
+void MonitoringEngine::SetProcessesViewActive(bool active) {
+    const bool prev = processesViewActive_.exchange(active);
+    if (active && !prev) {
+        RequestImmediateSample();
+    }
+}
+
+void MonitoringEngine::RequestImmediateSample() {
+    immediateSampleRequested_.store(true);
+    cv_.notify_all();
+}
+
 void MonitoringEngine::WorkerLoop() {
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
     while (running_.load()) {
         int waitMs = 1000;
         {
             std::lock_guard<std::mutex> lock(stateMutex_);
             waitMs = settings_.refreshIntervalMs;
+            if (settings_.lowEndMode) {
+                waitMs = std::max(waitMs, 2000);
+            }
         }
 
         std::unique_lock<std::mutex> lk(cvMutex_);
-        cv_.wait_for(lk, std::chrono::milliseconds(waitMs), [this]() { return !running_.load(); });
+        cv_.wait_for(lk, std::chrono::milliseconds(waitMs), [this]() {
+            return !running_.load() || immediateSampleRequested_.load();
+        });
         if (!running_.load()) break;
+        const bool forced = immediateSampleRequested_.exchange(false);
         if (suspended_.load()) continue;
 
-        CollectTick();
+        CollectTick(forced);
     }
 }
 
-void MonitoringEngine::CollectTick() {
+void MonitoringEngine::CollectTick(bool forceProcesses) {
     if (needsReinit_.exchange(false)) {
         cpuMon_->Reinit();
         gpuMon_->Reinit();
@@ -148,7 +167,17 @@ void MonitoringEngine::CollectTick() {
         powMon_->Sample(snap->power, snap->gpu, snap->battery);
         snap->cpu.packagePowerWatts = snap->power.cpuPackageWatts;
     }
-    if (cfg.enableProcesses) procMon_->Sample(snap->processes);
+    if (cfg.enableProcesses) {
+        if (forceProcesses || processesViewActive_.load()) {
+            procMon_->Sample(snap->processes);
+        } else {
+            std::lock_guard<std::mutex> lock(stateMutex_);
+            if (latest_) {
+                snap->processes.totalProcesses = latest_->processes.totalProcesses;
+                snap->processes.totalThreads = latest_->processes.totalThreads;
+            }
+        }
+    }
 
     {
         std::lock_guard<std::mutex> lock(stateMutex_);

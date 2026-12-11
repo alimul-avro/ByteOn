@@ -7,6 +7,7 @@
 #include "../src/config/ProfileManager.h"
 #include "../src/dashboard/DashboardPages.h"
 #include "../src/graphics/D2DContext.h"
+#include "../src/graphics/ProcessIconCache.h"
 #include "../src/monitoring/BatteryHistoryStore.h"
 #include "../src/monitoring/BatteryMonitor.h"
 #include "../src/monitoring/MonitoringEngine.h"
@@ -471,6 +472,106 @@ int main(int argc, char** argv) {
               "ComputeTotalSystemPower sums measured CPU + DRAM + GPU rails on desktop");
 
         Check(FormatWatts(12.54, 1) == L"12.5 W", "FormatWatts formats watts with 1 decimal");
+    }
+
+    // 12. Process Search, Grouping, Parent/Group Kill, App Icon Cache & Low-End Mode
+    {
+        Check(ProcessMonitor::FriendlyAppName(L"Antigravity.exe") == L"Antigravity",
+              "FriendlyAppName strips .exe suffix");
+        Check(ProcessMonitor::FriendlyAppName(L"System") == L"System",
+              "FriendlyAppName preserves non-exe names");
+
+        ProcessEntry peMatch;
+        peMatch.pid = 4242;
+        peMatch.parentPid = 1000;
+        peMatch.name = L"Antigravity.exe";
+        peMatch.exePath = L"C:\\Users\\Demo\\AppData\\Local\\Programs\\Antigravity\\Antigravity.exe";
+        Check(ProcessMonitor::MatchesSearch(peMatch, L""), "MatchesSearch accepts empty query");
+        Check(ProcessMonitor::MatchesSearch(peMatch, L"antigrav"), "MatchesSearch matches friendly app name");
+        Check(ProcessMonitor::MatchesSearch(peMatch, L"4242"), "MatchesSearch matches PID substring");
+        Check(ProcessMonitor::MatchesSearch(peMatch, L"local\\programs"), "MatchesSearch matches executable path");
+        Check(!ProcessMonitor::MatchesSearch(peMatch, L"notpresentapp"), "MatchesSearch rejects non-matching query");
+
+        // Grouping multi-process app (Parent + 2 workers) + separate app
+        ProcessEntry agParent{8000, 1024, L"Antigravity.exe", peMatch.exePath, 4.5, 220ULL * 1024 * 1024, 180ULL * 1024 * 1024, 1024.0, 2048.0, 14};
+        ProcessEntry agWorker1{8050, 8000, L"Antigravity.exe", peMatch.exePath, 12.0, 340ULL * 1024 * 1024, 300ULL * 1024 * 1024, 512.0, 0.0, 22};
+        ProcessEntry agWorker2{8090, 8000, L"Antigravity.exe", peMatch.exePath, 1.5, 110ULL * 1024 * 1024, 90ULL * 1024 * 1024, 0.0, 0.0, 8};
+        ProcessEntry notepad{9001, 1024, L"notepad.exe", L"C:\\Windows\\System32\\notepad.exe", 0.2, 24ULL * 1024 * 1024, 12ULL * 1024 * 1024, 0.0, 0.0, 2};
+
+        auto groups = ProcessMonitor::GroupProcesses({agWorker1, notepad, agWorker2, agParent}, ProcessSortBy::Cpu, true);
+        Check(groups.size() == 2, "GroupProcesses collapses multi-instance app into 2 distinct groups");
+        Check(groups[0].displayName == L"Antigravity" && groups[0].members.size() == 3,
+              "GroupProcesses preserves FriendlyAppName and all 3 members");
+        Check(groups[0].primaryPid == 8000, "GroupProcesses selects root parent PID 8000 over higher-RAM worker");
+        Check(groups[0].totalWorkingSetBytes == (220ULL + 340ULL + 110ULL) * 1024 * 1024 &&
+              groups[0].totalThreads == 44 && std::abs(groups[0].totalCpuPct - 18.0) < 1e-6,
+              "GroupProcesses aggregates CPU, memory, and thread totals accurately");
+
+        // Protected PIDs check in TerminateProcessGroup
+        uint32_t k0 = 99, f0 = 0;
+        std::wstring sum0;
+        Check(!ProcessMonitor::TerminateProcessGroup({0, 4, GetCurrentProcessId()}, 4, k0, f0, sum0) && k0 == 0 && f0 == 3,
+              "TerminateProcessGroup refuses PID 0, PID 4, and self PID");
+
+        // Live child process spawn + simultaneous TerminateProcessGroup verification
+        wchar_t sysDir[MAX_PATH]{};
+        GetSystemDirectoryW(sysDir, MAX_PATH);
+        std::wstring pingPath = std::wstring(sysDir) + L"\\PING.EXE";
+        auto spawnHiddenPing = [&](PROCESS_INFORMATION& piOut) -> bool {
+            STARTUPINFOW si{};
+            si.cb = sizeof(si);
+            si.dwFlags = STARTF_USESHOWWINDOW;
+            si.wShowWindow = SW_HIDE;
+            wchar_t cmdLine[] = L"ping.exe -n 30 127.0.0.1";
+            return CreateProcessW(pingPath.c_str(), cmdLine, nullptr, nullptr, FALSE,
+                CREATE_NO_WINDOW, nullptr, nullptr, &si, &piOut) != FALSE;
+        };
+        PROCESS_INFORMATION pi1{}, pi2{};
+        if (spawnHiddenPing(pi1) && spawnHiddenPing(pi2)) {
+            uint32_t killed = 0, failed = 0;
+            std::wstring summary;
+            bool okKill = ProcessMonitor::TerminateProcessGroup(
+                {pi1.dwProcessId, pi2.dwProcessId}, pi1.dwProcessId, killed, failed, summary);
+            DWORD w1 = WaitForSingleObject(pi1.hProcess, 1500);
+            DWORD w2 = WaitForSingleObject(pi2.hProcess, 1500);
+            CloseHandle(pi1.hThread); CloseHandle(pi1.hProcess);
+            CloseHandle(pi2.hThread); CloseHandle(pi2.hProcess);
+            Check(okKill && killed == 2 && failed == 0 && w1 == WAIT_OBJECT_0 && w2 == WAIT_OBJECT_0,
+                  "Live TerminateProcessGroup terminates multi-process group together");
+        } else {
+            if (pi1.hProcess) { TerminateProcess(pi1.hProcess, 1); CloseHandle(pi1.hThread); CloseHandle(pi1.hProcess); }
+            if (pi2.hProcess) { TerminateProcess(pi2.hProcess, 1); CloseHandle(pi2.hThread); CloseHandle(pi2.hProcess); }
+            Check(false, "Live TerminateProcessGroup test failed to spawn hidden ping.exe");
+        }
+
+        // ProcessIconCache real icon extraction & negative caching
+        CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        D2DContext::Instance().EnsureInitialized();
+        if (auto* wic = D2DContext::Instance().Wic(); auto* fac = D2DContext::Instance().Factory()) {
+            Microsoft::WRL::ComPtr<IWICBitmap> bmp;
+            Microsoft::WRL::ComPtr<ID2D1RenderTarget> rt;
+            wic->CreateBitmap(64, 64, GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad, &bmp);
+            D2D1_RENDER_TARGET_PROPERTIES props = D2D1::RenderTargetProperties(
+                D2D1_RENDER_TARGET_TYPE_DEFAULT,
+                D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED),
+                96.0f, 96.0f);
+            fac->CreateWicBitmapRenderTarget(bmp.Get(), &props, &rt);
+            ProcessIconCache::Instance().BeginFrame(rt.Get(), 8, 64);
+            ID2D1Bitmap* expBmp = ProcessIconCache::Instance().GetIcon(rt.Get(), L"C:\\Windows\\explorer.exe");
+            ID2D1Bitmap* missBmp = ProcessIconCache::Instance().GetIcon(rt.Get(), L"C:\\ByteOnMissingApp_DoesNotExist.exe");
+            Check(expBmp != nullptr, "ProcessIconCache extracts real ID2D1Bitmap icon for explorer.exe");
+            Check(missBmp == nullptr && ProcessIconCache::Instance().CachedCount() == 2,
+                  "ProcessIconCache negative-caches missing paths safely");
+            ProcessIconCache::Instance().Clear();
+            Check(ProcessIconCache::Instance().CachedCount() == 0, "ProcessIconCache::Clear empties cache cleanly");
+        }
+        CoUninitialize();
+
+        // Low-end mode persistence check
+        AppConfig lowCfg = AppConfig::MakeDefault();
+        lowCfg.monitoring.lowEndMode = true;
+        AppConfig lowLoaded = AppConfig::FromJson(lowCfg.ToJson());
+        Check(lowLoaded.monitoring.lowEndMode, "AppConfig persists monitoring.lowEndMode flag");
     }
 
     std::cout << "=== Result: " << g_passed << " passed, " << g_failed << " failed ===\n";

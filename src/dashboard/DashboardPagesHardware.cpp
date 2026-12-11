@@ -57,6 +57,10 @@ void DrawMetricCard(
     GraphRenderConfig gc = st.config->graphs;
     gc.style = GraphVisualStyle::Area;
     gc.showGrid = false;
+    if (st.config->monitoring.lowEndMode) {
+        gc.smoothCurves = false;
+        gc.gradientFill = false;
+    }
     GraphRenderer::Draw(rt, gRc, {{hist, accentCol}}, 0.0f, histMax, gc, st.activeTheme, false);
 }
 } // namespace
@@ -224,9 +228,11 @@ float DashboardPages::RenderCpu(ID2D1RenderTarget* rt, float x, float y, float w
     UiToolkit::DrawLabel(rt, meta, D2D1::RectF(x + 18, curY + 50, x + w - 18, curY + 72),
         st.activeTheme.palette.secondaryText, ds, 9.5f, 400);
 
+    GraphRenderConfig cpuGc = st.config->graphs;
+    if (st.config->monitoring.lowEndMode) { cpuGc.smoothCurves = false; cpuGc.gradientFill = false; }
     GraphRenderer::Draw(rt, D2D1::RectF(x + 18, curY + 80, x + w - 18, curY + 194),
         {{st.snapshot->history.cpuPct.ToVector(120), st.activeTheme.palette.cpuGraph}},
-        0.0f, 100.0f, st.config->graphs, st.activeTheme, false);
+        0.0f, 100.0f, cpuGc, st.activeTheme, false);
     curY += 224.0f;
 
     // Per-core utilization grid
@@ -272,9 +278,11 @@ float DashboardPages::RenderMemory(ID2D1RenderTarget* rt, float x, float y, floa
         L"   •   Total: " + FormatBytes(m.totalBytes, 2);
     UiToolkit::DrawLabel(rt, line, D2D1::RectF(x + 18, curY + 50, x + w - 18, curY + 72),
         st.activeTheme.palette.secondaryText, ds, 9.5f, 400);
+    GraphRenderConfig memGc = st.config->graphs;
+    if (st.config->monitoring.lowEndMode) { memGc.smoothCurves = false; memGc.gradientFill = false; }
     GraphRenderer::Draw(rt, D2D1::RectF(x + 18, curY + 80, x + w - 18, curY + 204),
         {{st.snapshot->history.ramPct.ToVector(120), st.activeTheme.palette.ramGraph}},
-        0.0f, 100.0f, st.config->graphs, st.activeTheme, false);
+        0.0f, 100.0f, memGc, st.activeTheme, false);
     curY += 234.0f;
 
     D2D1_RECT_F pfCard = D2D1::RectF(x, curY, x + w, curY + 110.0f);
@@ -340,9 +348,11 @@ float DashboardPages::RenderGpu(ID2D1RenderTarget* rt, float x, float y, float w
             static_cast<float>(dev.memoryUtilizationPct / 100.0), st.activeTheme.palette.gpuGraph, st.activeTheme);
     }
 
+    GraphRenderConfig gpuGc = st.config->graphs;
+    if (st.config->monitoring.lowEndMode) { gpuGc.smoothCurves = false; gpuGc.gradientFill = false; }
     GraphRenderer::Draw(rt, D2D1::RectF(x + 18, curY + 144, x + w - 18, curY + 232),
         {{st.snapshot->history.gpuPct.ToVector(120), st.activeTheme.palette.gpuGraph}},
-        0.0f, 100.0f, st.config->graphs, st.activeTheme, false);
+        0.0f, 100.0f, gpuGc, st.activeTheme, false);
     return curY + 245.0f;
 }
 
@@ -395,9 +405,11 @@ float DashboardPages::RenderNetwork(ID2D1RenderTarget* rt, float x, float y, flo
     float maxK = 64.0f;
     for (float v : downV) maxK = std::max(maxK, v * 1.15f);
     for (float v : upV) maxK = std::max(maxK, v * 1.15f);
+    GraphRenderConfig netGc = st.config->graphs;
+    if (st.config->monitoring.lowEndMode) { netGc.smoothCurves = false; netGc.gradientFill = false; }
     GraphRenderer::Draw(rt, D2D1::RectF(x + 18, curY + 80, x + w - 18, curY + 214),
         {{downV, st.activeTheme.palette.netDownGraph}, {upV, st.activeTheme.palette.netUpGraph}},
-        0.0f, maxK, st.config->graphs, st.activeTheme, false);
+        0.0f, maxK, netGc, st.activeTheme, false);
     curY += 244.0f;
 
     // Adapter table
@@ -433,9 +445,11 @@ float DashboardPages::RenderStorage(ID2D1RenderTarget* rt, float x, float y, flo
         (s.primaryTempC ? (L"   •   Temp: " + FormatTempC(*s.primaryTempC)) : L""),
         D2D1::RectF(x + 18, curY + 14, x + w - 18, curY + 42), st.activeTheme.palette.foreground, ds, 11.5f, 600);
 
+    GraphRenderConfig diskGc = st.config->graphs;
+    if (st.config->monitoring.lowEndMode) { diskGc.smoothCurves = false; diskGc.gradientFill = false; }
     GraphRenderer::Draw(rt, D2D1::RectF(x + 18, curY + 52, x + w - 18, curY + 194),
         {{st.snapshot->history.diskActivePct.ToVector(120), st.activeTheme.palette.storageGraph}},
-        0.0f, 100.0f, st.config->graphs, st.activeTheme, false);
+        0.0f, 100.0f, diskGc, st.activeTheme, false);
     curY += 224.0f;
 
     const float volH = 44.0f + static_cast<float>(s.volumes.size()) * 48.0f;
@@ -498,9 +512,11 @@ float DashboardPages::RenderBattery(ID2D1RenderTarget* rt, float x, float y, flo
     UiToolkit::DrawLabel(rt, specs, D2D1::RectF(x + 18, curY + 52, x + w - 18, curY + 74),
         st.activeTheme.palette.secondaryText, ds, 9.2f, 400);
 
+    GraphRenderConfig batGc = st.config->graphs;
+    if (st.config->monitoring.lowEndMode) { batGc.smoothCurves = false; batGc.gradientFill = false; }
     GraphRenderer::Draw(rt, D2D1::RectF(x + 18, curY + 84, x + w - 18, curY + 210),
         {{st.snapshot->history.batteryPct.ToVector(120), st.activeTheme.palette.batteryGraph}},
-        0.0f, 100.0f, st.config->graphs, st.activeTheme, false);
+        0.0f, 100.0f, batGc, st.activeTheme, false);
     curY += 238.0f;
 
     // Session & event log

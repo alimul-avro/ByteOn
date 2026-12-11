@@ -39,6 +39,7 @@ set(BYTEON_CORE_SOURCES
     src/typography/TypographyTypes.cpp
     src/typography/TypographyEngine.cpp
     src/graphics/D2DContext.cpp
+    src/graphics/ProcessIconCache.cpp
     src/graphics/VectorIcons.cpp
     src/graphics/GraphRenderer.cpp
     src/interaction/HoverEngine.cpp

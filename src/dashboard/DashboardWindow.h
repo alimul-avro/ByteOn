@@ -30,6 +30,9 @@ public:
     void Invalidate();
 
     void SetOnRequestExit(std::function<void()> cb) { onRequestExit_ = std::move(cb); }
+    void SetOnPageStateChanged(std::function<void(bool visible, DashboardPage page)> cb) {
+        onPageStateChanged_ = std::move(cb);
+    }
 
 private:
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
@@ -49,7 +52,9 @@ private:
     float maxScrollY_ = 0.0f;
     DashboardPage lastRenderedPage_ = DashboardPage::Overview;
     bool lastDarkTitleBar_ = true;
+    ULONGLONG lastMouseMoveRepaint_ = 0;
     std::function<void()> onRequestExit_;
+    std::function<void(bool visible, DashboardPage page)> onPageStateChanged_;
 };
 
 } // namespace byteon

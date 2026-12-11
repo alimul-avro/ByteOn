@@ -141,6 +141,7 @@ const std::vector<ProfileEntry>& ProfileManager::GetBuiltins() const {
             p.config.taskbar.showMiniGraph = false;
             p.config.animations.enabled = false;
             p.config.monitoring.refreshIntervalMs = 2000;
+            p.config.monitoring.lowEndMode = true;
             for (auto& m : p.config.taskbar.modules) {
                 m.enabled = (m.kind == MetricKind::Battery || m.kind == MetricKind::Cpu || m.kind == MetricKind::Ram || m.kind == MetricKind::Power);
                 m.showSecondary = (m.kind != MetricKind::Power);

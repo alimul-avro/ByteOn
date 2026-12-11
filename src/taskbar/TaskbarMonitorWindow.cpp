@@ -382,8 +382,13 @@ LRESULT TaskbarMonitorWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lPar
         auto hit = HitTest(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));
         if (hit != hoverEngine_.GetHovered()) {
             hoverEngine_.SetHovered(hit);
-            lastAnimTick_ = GetTickCount64();
-            SetTimer(hwnd_, kAnimTimerId, 16, nullptr);
+            if (cfg_.monitoring.lowEndMode || !cfg_.animations.enabled) {
+                hoverEngine_.Step(1.0f, cfg_.animations);
+                RefreshPositionAndRender(false);
+            } else {
+                lastAnimTick_ = GetTickCount64();
+                SetTimer(hwnd_, kAnimTimerId, 16, nullptr);
+            }
             if (hit && !menuOpen_) {
                 tooltip_.ScheduleShow(*hit, GetModuleScreenRect(*hit));
             } else {
@@ -397,8 +402,13 @@ LRESULT TaskbarMonitorWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lPar
         mouseTracking_ = false;
         hoverEngine_.SetHovered(std::nullopt);
         tooltip_.Hide();
-        lastAnimTick_ = GetTickCount64();
-        SetTimer(hwnd_, kAnimTimerId, 16, nullptr);
+        if (cfg_.monitoring.lowEndMode || !cfg_.animations.enabled) {
+            hoverEngine_.Step(1.0f, cfg_.animations);
+            RefreshPositionAndRender(false);
+        } else {
+            lastAnimTick_ = GetTickCount64();
+            SetTimer(hwnd_, kAnimTimerId, 16, nullptr);
+        }
         return 0;
     }
 

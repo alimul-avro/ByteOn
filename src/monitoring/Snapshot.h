@@ -150,6 +150,7 @@ struct BatterySnapshot {
 
 struct ProcessEntry {
     uint32_t pid = 0;
+    uint32_t parentPid = 0;
     std::wstring name;
     std::wstring exePath;
     double cpuPct = 0.0;

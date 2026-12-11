@@ -685,7 +685,7 @@ float DashboardPages::RenderSettings(ID2D1RenderTarget* rt, float x, float y, fl
     auto changed = [&]() { if (st.onConfigChanged) st.onConfigChanged(); };
 
     if (st.settingsTab == SettingsSubTab::General) {
-        D2D1_RECT_F card = D2D1::RectF(x, curY, x + w, curY + 195.0f);
+        D2D1_RECT_F card = D2D1::RectF(x, curY, x + w, curY + 238.0f);
         UiToolkit::DrawCard(rt, card, st.activeTheme);
         float gy = curY + 14.0f;
         if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 16, gy, x + w - 16, gy + 36),
@@ -709,9 +709,17 @@ float DashboardPages::RenderSettings(ID2D1RenderTarget* rt, float x, float y, fl
                 st.config->general.minimizeToTray, st.activeTheme, st.config->typography, in)) changed();
         gy += 42.0f;
         if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 16, gy, x + w - 16, gy + 36),
+                L"Low-End / Eco Performance Mode", L"Reduces polling rate (>=2s), disables Bezier graph curves/timers, and limits disk icon reads",
+                st.config->monitoring.lowEndMode, st.activeTheme, st.config->typography, in)) {
+            st.statusBanner = st.config->monitoring.lowEndMode
+                ? L"Low-End / Eco Performance Mode enabled." : L"Low-End / Eco Performance Mode disabled.";
+            changed();
+        }
+        gy += 42.0f;
+        if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 16, gy, x + w - 16, gy + 36),
                 L"Check for Updates", L"Allow manual update checks on demand (zero background telemetry)",
                 st.config->general.checkUpdates, st.activeTheme, st.config->typography, in)) changed();
-        return curY + 195.0f;
+        return curY + 238.0f;
     }
 
     if (st.settingsTab == SettingsSubTab::Fonts) {
@@ -921,7 +929,7 @@ float DashboardPages::RenderSettings(ID2D1RenderTarget* rt, float x, float y, fl
     }
 
     if (st.settingsTab == SettingsSubTab::Monitoring) {
-        D2D1_RECT_F card = D2D1::RectF(x, curY, x + w, curY + 328.0f);
+        D2D1_RECT_F card = D2D1::RectF(x, curY, x + w, curY + 368.0f);
         UiToolkit::DrawCard(rt, card, st.activeTheme);
         float my = curY + 14.0f;
         auto& m = st.config->monitoring;
@@ -932,6 +940,9 @@ float DashboardPages::RenderSettings(ID2D1RenderTarget* rt, float x, float y, fl
             changed();
         }
         my += 38.0f;
+        if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 16, my, x + w - 16, my + 34),
+                L"Low-End / Eco Mode (>=2s polling, static graphs)", L"", m.lowEndMode, st.activeTheme, st.config->typography, in)) changed();
+        my += 38.0f;
         if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 16, my, x + w - 16, my + 32), L"Monitor CPU", L"", m.enableCpu, st.activeTheme, st.config->typography, in)) changed(); my += 34.0f;
         if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 16, my, x + w - 16, my + 32), L"Monitor RAM", L"", m.enableRam, st.activeTheme, st.config->typography, in)) changed(); my += 34.0f;
         if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 16, my, x + w - 16, my + 32), L"Monitor GPU", L"", m.enableGpu, st.activeTheme, st.config->typography, in)) changed(); my += 34.0f;
@@ -939,7 +950,7 @@ float DashboardPages::RenderSettings(ID2D1RenderTarget* rt, float x, float y, fl
         if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 16, my, x + w - 16, my + 32), L"Monitor Storage", L"", m.enableStorage, st.activeTheme, st.config->typography, in)) changed(); my += 34.0f;
         if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 16, my, x + w - 16, my + 32), L"Monitor Processes (Task Manager)", L"", m.enableProcesses, st.activeTheme, st.config->typography, in)) changed(); my += 34.0f;
         if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 16, my, x + w - 16, my + 32), L"Monitor Power Consumption (RAPL / NVML)", L"", m.enablePower, st.activeTheme, st.config->typography, in)) changed();
-        return curY + 328.0f;
+        return curY + 368.0f;
     }
 
     // Advanced tab

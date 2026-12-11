@@ -239,6 +239,7 @@ JsonValue AppConfig::ToJson() const {
 
     JsonValue mon = JsonValue::MakeObject();
     mon.Set("refreshIntervalMs", monitoring.refreshIntervalMs);
+    mon.Set("lowEndMode", monitoring.lowEndMode);
     mon.Set("enableCpu", monitoring.enableCpu);
     mon.Set("enableRam", monitoring.enableRam);
     mon.Set("enableGpu", monitoring.enableGpu);
@@ -271,6 +272,7 @@ AppConfig AppConfig::FromJson(const JsonValue& v) {
     const auto& mon = v.Get("monitoring");
     if (mon.IsObject()) {
         if (mon.Has("refreshIntervalMs")) c.monitoring.refreshIntervalMs = std::clamp(mon.Get("refreshIntervalMs").AsInt(1000), 250, 10000);
+        if (mon.Has("lowEndMode")) c.monitoring.lowEndMode = mon.Get("lowEndMode").AsBool(false);
         if (mon.Has("enableCpu")) c.monitoring.enableCpu = mon.Get("enableCpu").AsBool(true);
         if (mon.Has("enableRam")) c.monitoring.enableRam = mon.Get("enableRam").AsBool(true);
         if (mon.Has("enableGpu")) c.monitoring.enableGpu = mon.Get("enableGpu").AsBool(true);

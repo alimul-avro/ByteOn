@@ -19,6 +19,9 @@ struct UiInputState {
     int activeSliderId = 0;
     int openDropdownId = 0;
     int focusedTextId = 0;
+    std::wstring typedChars;
+    bool keyBackspace = false;
+    bool keyEscape = false;
     bool consumed = false;
 };
 
@@ -122,6 +125,16 @@ public:
         const D2D1_RECT_F& rect,
         const std::wstring& label,
         ColorRGBA& color,
+        const ThemeDefinition& theme,
+        const TypographyConfig& typo,
+        UiInputState& input);
+
+    static bool DrawSearchBox(
+        ID2D1RenderTarget* rt,
+        int id,
+        const D2D1_RECT_F& rect,
+        std::wstring& text,
+        const std::wstring& placeholder,
         const ThemeDefinition& theme,
         const TypographyConfig& typo,
         UiInputState& input);

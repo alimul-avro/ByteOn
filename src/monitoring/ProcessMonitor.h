@@ -16,6 +16,21 @@ enum class ProcessSortBy : uint8_t {
     Pid = 4
 };
 
+struct ProcessGroup {
+    std::wstring groupKey;
+    std::wstring displayName;
+    std::wstring exeName;
+    std::wstring primaryExePath;
+    uint32_t primaryPid = 0;
+    double totalCpuPct = 0.0;
+    uint64_t totalWorkingSetBytes = 0;
+    uint64_t totalPrivateBytes = 0;
+    double totalIoReadBytesPerSec = 0.0;
+    double totalIoWriteBytesPerSec = 0.0;
+    uint32_t totalThreads = 0;
+    std::vector<ProcessEntry> members;
+};
+
 class ProcessMonitor {
 public:
     ProcessMonitor();
@@ -23,8 +38,18 @@ public:
     void Sample(ProcessSnapshot& out);
     void Reinit();
 
+    static std::wstring FriendlyAppName(const std::wstring& exeName);
+    static bool MatchesSearch(const ProcessEntry& entry, const std::wstring& query);
     static void SortProcesses(std::vector<ProcessEntry>& list, ProcessSortBy by, bool descending = true);
+    static std::vector<ProcessGroup> GroupProcesses(
+        const std::vector<ProcessEntry>& list, ProcessSortBy by, bool descending = true);
     static bool TerminateProcessByPid(uint32_t pid, std::wstring& errOut);
+    static bool TerminateProcessGroup(
+        const std::vector<uint32_t>& pids,
+        uint32_t primaryPid,
+        uint32_t& killedOut,
+        uint32_t& failedOut,
+        std::wstring& summaryOut);
 
 private:
     struct PrevCounters {

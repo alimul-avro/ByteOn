@@ -12,6 +12,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <unordered_set>
 
 namespace byteon {
 
@@ -59,6 +60,10 @@ struct DashboardState {
     ProcessSortBy processSortBy = ProcessSortBy::Cpu;
     bool processSortDesc = true;
     int processFilterMode = 0; // 0 = All, 1 = Active CPU (>0.1%), 2 = High Memory (>100 MB)
+    bool processGroupByApp = true;
+    std::wstring processSearchQuery;
+    std::wstring selectedProcessGroupKey;
+    std::unordered_set<std::wstring> expandedProcessGroups;
     uint32_t selectedProcessPid = 0;
 
     AppConfig* config = nullptr;
@@ -72,6 +77,7 @@ struct DashboardState {
     std::function<void(const std::string&)> onApplyPreset;
     std::function<void()> onResetDefaults;
     std::function<void()> onExportDiagnostics;
+    std::function<void()> onRequestProcessRefresh;
 };
 
 } // namespace byteon

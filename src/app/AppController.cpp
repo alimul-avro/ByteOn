@@ -108,6 +108,9 @@ bool AppController::Initialize(HINSTANCE hInst, bool startMinimized, int initial
         populateMenu);
 
     dashboardWnd_.SetOnRequestExit([this]() { PostQuitMessage(0); });
+    dashboardWnd_.SetOnPageStateChanged([this](bool visible, DashboardPage page) {
+        monitoring_.SetProcessesViewActive(visible && page == DashboardPage::Processes);
+    });
 
     auto& ds = dashboardWnd_.State();
     ds.config = &config_;
@@ -118,6 +121,7 @@ bool AppController::Initialize(HINSTANCE hInst, bool startMinimized, int initial
     ds.onApplyPreset = [this](const std::string& id) { ApplyPreset(id); };
     ds.onResetDefaults = [this]() { ResetDefaults(); };
     ds.onExportDiagnostics = [this]() { ExportDiagnostics(); };
+    ds.onRequestProcessRefresh = [this]() { monitoring_.RequestImmediateSample(); };
 
     subToken_ = monitoring_.Subscribe([this](const std::shared_ptr<const SystemSnapshot>&) {
         if (hostHwnd_ && IsWindow(hostHwnd_)) {

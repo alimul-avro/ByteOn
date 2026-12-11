@@ -2,6 +2,7 @@
 #include "../core/WinUtils.h"
 #include "../graphics/D2DContext.h"
 #include "../graphics/GraphRenderer.h"
+#include "../graphics/ProcessIconCache.h"
 #include "../monitoring/ProcessMonitor.h"
 
 #include <wrl/client.h>
@@ -22,23 +23,57 @@ void DrawHeader(
     UiToolkit::DrawLabel(rt, title, D2D1::RectF(x, y, x + w, y + 26), st.activeTheme.palette.foreground, ds, 15.0f, 700);
     UiToolkit::DrawLabel(rt, subtitle, D2D1::RectF(x, y + 26, x + w, y + 46), st.activeTheme.palette.secondaryText, ds, 9.5f, 400);
 }
+
+void DrawFallbackAppIcon(ID2D1RenderTarget* rt, const D2D1_RECT_F& iconRc, ColorRGBA tint) {
+    Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> br;
+    rt->CreateSolidColorBrush(ToD2D(tint.WithOpacity(0.18f)), &br);
+    if (!br) return;
+    rt->FillRoundedRectangle(D2D1::RoundedRect(iconRc, 3.0f, 3.0f), br.Get());
+    br->SetColor(ToD2D(tint.WithOpacity(0.85f)));
+    rt->DrawRoundedRectangle(D2D1::RoundedRect(iconRc, 3.0f, 3.0f), br.Get(), 1.0f);
+    rt->DrawLine(
+        D2D1::Point2F(iconRc.left + 2.0f, iconRc.top + 4.5f),
+        D2D1::Point2F(iconRc.right - 2.0f, iconRc.top + 4.5f),
+        br.Get(), 1.0f);
+}
+
+void DrawAppIcon(
+    ID2D1RenderTarget* rt,
+    const D2D1_RECT_F& iconRc,
+    const std::wstring& exePath,
+    ColorRGBA fallbackTint) {
+    if (ID2D1Bitmap* bmp = ProcessIconCache::Instance().GetIcon(rt, exePath)) {
+        rt->DrawBitmap(bmp, iconRc, 1.0f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+    } else {
+        DrawFallbackAppIcon(rt, iconRc, fallbackTint);
+    }
+}
 } // namespace
 
 float DashboardPages::RenderProcesses(ID2D1RenderTarget* rt, float x, float y, float w, DashboardState& st, UiInputState& in) {
     const auto& ps = st.snapshot->processes;
     const auto& ds = st.config->typography.ResolveFor(FontTarget::Dashboard);
+    const bool lowEnd = st.config && st.config->monitoring.lowEndMode;
+    ProcessIconCache::Instance().BeginFrame(rt, st.hwnd == nullptr ? 64 : (lowEnd ? 2 : 6), lowEnd ? 128 : 192);
+
     DrawHeader(rt, x, y, w, L"Processes & Task Manager",
-        L"Live running applications, resource sorting by CPU/RAM/Disk I/O, and safe task termination", st);
+        L"Search running apps, view grouped process trees with real app icons, sort by usage, or End All at once", st);
     float curY = y + 54.0f;
 
-    // 1. Summary Bar
-    std::vector<ProcessEntry> list = ps.processes;
-    if (st.processFilterMode == 1) {
-        std::erase_if(list, [](const ProcessEntry& e) { return e.cpuPct < 0.1; });
-    } else if (st.processFilterMode == 2) {
-        std::erase_if(list, [](const ProcessEntry& e) { return e.workingSetBytes < 100ULL * 1024 * 1024; });
+    // 1. Filter by search query + pill filter
+    std::vector<ProcessEntry> filtered;
+    filtered.reserve(ps.processes.size());
+    for (const auto& e : ps.processes) {
+        if (st.processFilterMode == 1 && e.cpuPct < 0.1) continue;
+        if (st.processFilterMode == 2 && e.workingSetBytes < 100ULL * 1024 * 1024) continue;
+        if (!ProcessMonitor::MatchesSearch(e, st.processSearchQuery)) continue;
+        filtered.push_back(e);
     }
-    ProcessMonitor::SortProcesses(list, st.processSortBy, st.processSortDesc);
+
+    auto groups = ProcessMonitor::GroupProcesses(filtered, st.processSortBy, st.processSortDesc);
+    if (!st.processGroupByApp) {
+        ProcessMonitor::SortProcesses(filtered, st.processSortBy, st.processSortDesc);
+    }
 
     std::wstring topCpu = L"--";
     std::wstring topRam = L"--";
@@ -52,20 +87,54 @@ float DashboardPages::RenderProcesses(ID2D1RenderTarget* rt, float x, float y, f
         topRam = byRam.front().name + L" (" + FormatBytes(byRam.front().workingSetBytes, 0) + L")";
     }
 
-    D2D1_RECT_F sumCard = D2D1::RectF(x, curY, x + w, curY + 54.0f);
+    D2D1_RECT_F sumCard = D2D1::RectF(x, curY, x + w, curY + 50.0f);
     UiToolkit::DrawCard(rt, sumCard, st.activeTheme);
-    std::wstring sumLine = L"Processes: " + std::to_wstring(ps.totalProcesses) +
+    std::wstring sumLine = L"Apps: " + std::to_wstring(groups.size()) +
+        L"   •   Processes: " + std::to_wstring(ps.totalProcesses) +
         L"   •   Threads: " + std::to_wstring(ps.totalThreads) +
         L"   •   Top CPU: " + topCpu +
         L"   •   Top RAM: " + topRam;
-    UiToolkit::DrawLabel(rt, sumLine, D2D1::RectF(x + 16, curY + 8, x + w - 16, curY + 46),
-        st.activeTheme.palette.foreground, ds, 9.6f, 600);
-    curY += 66.0f;
+    UiToolkit::DrawLabel(rt, sumLine, D2D1::RectF(x + 16, curY + 6, x + w - 16, curY + 44),
+        st.activeTheme.palette.foreground, ds, 9.4f, 600);
+    curY += 62.0f;
 
-    // 2. Sort & Filter Controls
-    D2D1_RECT_F ctrlCard = D2D1::RectF(x, curY, x + w, curY + 52.0f);
+    // 2. Search Bar + View Mode + Filter Row
+    D2D1_RECT_F searchCard = D2D1::RectF(x, curY, x + w, curY + 52.0f);
+    UiToolkit::DrawCard(rt, searchCard, st.activeTheme);
+
+    const float viewBlockW = 148.0f; // Grouped + Flat
+    const float filterBlockW = 196.0f; // All + Active + >100MB
+    const float searchW = std::max(180.0f, w - viewBlockW - filterBlockW - 44.0f);
+    UiToolkit::DrawSearchBox(rt, 7001, D2D1::RectF(x + 12, curY + 10, x + 12 + searchW, curY + 42),
+        st.processSearchQuery, L"Search apps, processes, or PID... (Ctrl+F)",
+        st.activeTheme, st.config->typography, in);
+
+    float vx = x + 22.0f + searchW;
+    if (UiToolkit::DrawButton(rt, D2D1::RectF(vx, curY + 11, vx + 72.0f, curY + 41),
+            L"Grouped", st.activeTheme, st.config->typography, in, false, st.processGroupByApp, false, 8.4f)) {
+        st.processGroupByApp = true;
+    }
+    if (UiToolkit::DrawButton(rt, D2D1::RectF(vx + 76.0f, curY + 11, vx + 136.0f, curY + 41),
+            L"Flat", st.activeTheme, st.config->typography, in, false, !st.processGroupByApp, false, 8.4f)) {
+        st.processGroupByApp = false;
+    }
+
+    const wchar_t* fLabels[] = {L"All", L"Active", L">100MB"};
+    float fx = x + w - 12.0f - (52.0f + 60.0f + 68.0f + 12.0f);
+    float fWidths[] = {52.0f, 60.0f, 68.0f};
+    for (int i = 0; i < 3; ++i) {
+        if (UiToolkit::DrawButton(rt, D2D1::RectF(fx, curY + 11, fx + fWidths[i], curY + 41),
+                fLabels[i], st.activeTheme, st.config->typography, in, false, st.processFilterMode == i, false, 8.4f)) {
+            st.processFilterMode = i;
+        }
+        fx += fWidths[i] + 6.0f;
+    }
+    curY += 62.0f;
+
+    // 3. Sort Controls Bar
+    D2D1_RECT_F ctrlCard = D2D1::RectF(x, curY, x + w, curY + 48.0f);
     UiToolkit::DrawCard(rt, ctrlCard, st.activeTheme);
-    UiToolkit::DrawLabel(rt, L"Sort:", D2D1::RectF(x + 14, curY + 11, x + 56, curY + 41),
+    UiToolkit::DrawLabel(rt, L"Sort:", D2D1::RectF(x + 14, curY + 9, x + 56, curY + 39),
         st.activeTheme.palette.secondaryText, ds, 9.2f, 600);
 
     struct SortOpt { ProcessSortBy mode; const wchar_t* label; float btnW; };
@@ -79,7 +148,7 @@ float DashboardPages::RenderProcesses(ID2D1RenderTarget* rt, float x, float y, f
     float bx = x + 56.0f;
     for (const auto& so : sortOpts) {
         bool active = (st.processSortBy == so.mode);
-        if (UiToolkit::DrawButton(rt, D2D1::RectF(bx, curY + 11, bx + so.btnW, curY + 41),
+        if (UiToolkit::DrawButton(rt, D2D1::RectF(bx, curY + 9, bx + so.btnW, curY + 39),
                 so.label, st.activeTheme, st.config->typography, in, false, active, false, 8.6f)) {
             if (st.processSortBy == so.mode) st.processSortDesc = !st.processSortDesc;
             else {
@@ -90,37 +159,62 @@ float DashboardPages::RenderProcesses(ID2D1RenderTarget* rt, float x, float y, f
         bx += so.btnW + 6.0f;
     }
 
-    if (UiToolkit::DrawButton(rt, D2D1::RectF(bx, curY + 11, bx + 68.0f, curY + 41),
+    if (UiToolkit::DrawButton(rt, D2D1::RectF(bx, curY + 9, bx + 68.0f, curY + 39),
             st.processSortDesc ? L"↓ Desc" : L"↑ Asc",
             st.activeTheme, st.config->typography, in, false, false, false, 8.4f)) {
         st.processSortDesc = !st.processSortDesc;
     }
 
-    // Filter pills right-aligned
-    const wchar_t* fLabels[] = {L"All", L"Active", L">100MB"};
-    float fx = x + w - 14.0f - (54.0f + 62.0f + 68.0f + 12.0f);
-    float fWidths[] = {54.0f, 62.0f, 68.0f};
-    for (int i = 0; i < 3; ++i) {
-        if (UiToolkit::DrawButton(rt, D2D1::RectF(fx, curY + 11, fx + fWidths[i], curY + 41),
-                fLabels[i], st.activeTheme, st.config->typography, in, false, st.processFilterMode == i, false, 8.4f)) {
-            st.processFilterMode = i;
-        }
-        fx += fWidths[i] + 6.0f;
-    }
-    curY += 64.0f;
+    std::wstring matchCount = st.processGroupByApp
+        ? (std::to_wstring(groups.size()) + L" apps (" + std::to_wstring(filtered.size()) + L" procs)")
+        : (std::to_wstring(filtered.size()) + L" processes");
+    UiToolkit::DrawLabel(rt, matchCount, D2D1::RectF(bx + 76.0f, curY + 9, x + w - 14.0f, curY + 39),
+        st.activeTheme.palette.secondaryText, ds, 8.8f, 500, DWRITE_TEXT_ALIGNMENT_TRAILING);
+    curY += 58.0f;
 
-    // 3. Selected Process Action Bar
+    // 4. Selected App Group or Single Process Action Bar
+    const ProcessGroup* selectedGroup = nullptr;
+    if (st.processGroupByApp && !st.selectedProcessGroupKey.empty()) {
+        for (const auto& g : groups) {
+            if (g.groupKey == st.selectedProcessGroupKey) {
+                selectedGroup = &g;
+                break;
+            }
+        }
+    }
     const ProcessEntry* selectedEntry = nullptr;
-    for (const auto& e : ps.processes) {
-        if (e.pid == st.selectedProcessPid) {
-            selectedEntry = &e;
-            break;
+    if (st.selectedProcessPid != 0) {
+        for (const auto& e : ps.processes) {
+            if (e.pid == st.selectedProcessPid) {
+                selectedEntry = &e;
+                break;
+            }
         }
     }
 
     D2D1_RECT_F selCard = D2D1::RectF(x, curY, x + w, curY + 48.0f);
-    UiToolkit::DrawCard(rt, selCard, st.activeTheme, false, selectedEntry != nullptr);
-    if (selectedEntry) {
+    UiToolkit::DrawCard(rt, selCard, st.activeTheme, false, (selectedGroup != nullptr || selectedEntry != nullptr));
+    if (selectedGroup && selectedGroup->members.size() > 1) {
+        std::wstring selTxt = selectedGroup->displayName + L" (" + std::to_wstring(selectedGroup->members.size()) +
+            L" processes · Parent PID " + std::to_wstring(selectedGroup->primaryPid) + L")";
+        if (!selectedGroup->primaryExePath.empty()) selTxt += L"  —  " + selectedGroup->primaryExePath;
+        UiToolkit::DrawLabel(rt, selTxt, D2D1::RectF(x + 14, curY + 8, x + w - 134, curY + 40),
+            st.activeTheme.palette.foreground, ds, 8.8f, 500);
+        std::wstring btnLbl = L"End All (" + std::to_wstring(selectedGroup->members.size()) + L")";
+        if (UiToolkit::DrawButton(rt, D2D1::RectF(x + w - 124, curY + 9, x + w - 12, curY + 39),
+                btnLbl, st.activeTheme, st.config->typography, in, false, false, true, 8.6f)) {
+            std::vector<uint32_t> pids;
+            pids.reserve(selectedGroup->members.size());
+            for (const auto& m : selectedGroup->members) pids.push_back(m.pid);
+            uint32_t killed = 0, failed = 0;
+            std::wstring summary;
+            ProcessMonitor::TerminateProcessGroup(pids, selectedGroup->primaryPid, killed, failed, summary);
+            st.statusBanner = selectedGroup->displayName + L": " + summary;
+            st.selectedProcessGroupKey.clear();
+            st.selectedProcessPid = 0;
+            if (st.onRequestProcessRefresh) st.onRequestProcessRefresh();
+        }
+    } else if (selectedEntry) {
         std::wstring selTxt = selectedEntry->name + L" (PID " + std::to_wstring(selectedEntry->pid) + L")";
         if (!selectedEntry->exePath.empty()) selTxt += L"  —  " + selectedEntry->exePath;
         UiToolkit::DrawLabel(rt, selTxt, D2D1::RectF(x + 14, curY + 8, x + w - 126, curY + 40),
@@ -131,36 +225,67 @@ float DashboardPages::RenderProcesses(ID2D1RenderTarget* rt, float x, float y, f
             if (ProcessMonitor::TerminateProcessByPid(selectedEntry->pid, err)) {
                 st.statusBanner = L"Ended " + selectedEntry->name + L" (PID " + std::to_wstring(selectedEntry->pid) + L").";
                 st.selectedProcessPid = 0;
+                if (st.onRequestProcessRefresh) st.onRequestProcessRefresh();
             } else {
                 st.statusBanner = err;
             }
         }
     } else {
-        UiToolkit::DrawLabel(rt, L"Click a process row to inspect its executable path or click End to close an application.",
+        UiToolkit::DrawLabel(rt,
+            st.processGroupByApp
+                ? L"Click an app to inspect its path, click ▸ to expand processes, or click End All to terminate the parent & all workers."
+                : L"Click a process row to inspect its executable path or click End to close an application.",
             D2D1::RectF(x + 14, curY + 8, x + w - 14, curY + 40),
-            st.activeTheme.palette.secondaryText, ds, 9.0f, 400);
+            st.activeTheme.palette.secondaryText, ds, 8.9f, 400);
     }
-    curY += 60.0f;
+    curY += 58.0f;
 
-    // 4. Process Table
-    const size_t maxRows = std::min<size_t>(list.size(), 60);
+    // 5. Build visual rows (grouped or flat, up to 70 rows)
+    struct DisplayRow {
+        bool isGroup = false;
+        const ProcessGroup* group = nullptr;
+        const ProcessEntry* entry = nullptr;
+        bool isChild = false;
+        bool isParentMember = false;
+    };
+    std::vector<DisplayRow> rows;
+    rows.reserve(72);
+
+    if (st.processGroupByApp) {
+        const size_t maxGroups = std::min<size_t>(groups.size(), 60);
+        for (size_t gi = 0; gi < maxGroups && rows.size() < 90; ++gi) {
+            const auto& g = groups[gi];
+            rows.push_back({true, &g, &g.members.front(), false, true});
+            if (g.members.size() > 1 && st.expandedProcessGroups.find(g.groupKey) != st.expandedProcessGroups.end()) {
+                for (const auto& m : g.members) {
+                    if (rows.size() >= 90) break;
+                    rows.push_back({false, &g, &m, true, m.pid == g.primaryPid});
+                }
+            }
+        }
+    } else {
+        const size_t maxFlat = std::min<size_t>(filtered.size(), 65);
+        for (size_t fi = 0; fi < maxFlat; ++fi) {
+            rows.push_back({false, nullptr, &filtered[fi], false, false});
+        }
+    }
+
     const float headerH = 34.0f;
     const float rowH = 32.0f;
-    const float tableH = headerH + 10.0f + std::max<size_t>(1, maxRows) * rowH;
+    const float tableH = headerH + 10.0f + std::max<size_t>(1, rows.size()) * rowH;
     D2D1_RECT_F tblCard = D2D1::RectF(x, curY, x + w, curY + tableH);
     UiToolkit::DrawCard(rt, tblCard, st.activeTheme);
 
     // Column layout
-    const float colNameW = std::max(140.0f, w - 488.0f);
+    const float colNameW = std::max(150.0f, w - 500.0f);
     const float xName = x + 14.0f;
     const float xPid  = xName + colNameW;
     const float xCpu  = xPid + 64.0f;
-    const float xRam  = xCpu + 76.0f;
-    const float xIo   = xRam + 88.0f;
-    const float xThr  = xIo + 98.0f;
-    const float xAct  = x + w - 74.0f;
+    const float xRam  = xCpu + 74.0f;
+    const float xIo   = xRam + 86.0f;
+    const float xThr  = xIo + 94.0f;
+    const float xAct  = x + w - 82.0f;
 
-    // Table Header
     Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> br;
     rt->CreateSolidColorBrush(ToD2D(st.activeTheme.palette.surfaceAlt), &br);
     rt->FillRoundedRectangle(D2D1::RoundedRect(
@@ -183,7 +308,8 @@ float DashboardPages::RenderProcesses(ID2D1RenderTarget* rt, float x, float y, f
         }
     };
 
-    headerSortClick(D2D1::RectF(xName, curY + 4, xPid - 4, curY + headerH), L"Process", ProcessSortBy::Name, DWRITE_TEXT_ALIGNMENT_LEADING);
+    headerSortClick(D2D1::RectF(xName, curY + 4, xPid - 4, curY + headerH),
+        st.processGroupByApp ? L"App / Process" : L"Process", ProcessSortBy::Name, DWRITE_TEXT_ALIGNMENT_LEADING);
     headerSortClick(D2D1::RectF(xPid, curY + 4, xCpu - 4, curY + headerH), L"PID", ProcessSortBy::Pid, DWRITE_TEXT_ALIGNMENT_TRAILING);
     headerSortClick(D2D1::RectF(xCpu, curY + 4, xRam - 4, curY + headerH), L"CPU", ProcessSortBy::Cpu, DWRITE_TEXT_ALIGNMENT_TRAILING);
     headerSortClick(D2D1::RectF(xRam, curY + 4, xIo - 4, curY + headerH), L"Memory", ProcessSortBy::Memory, DWRITE_TEXT_ALIGNMENT_TRAILING);
@@ -194,60 +320,159 @@ float DashboardPages::RenderProcesses(ID2D1RenderTarget* rt, float x, float y, f
         st.activeTheme.palette.secondaryText, ds, 8.8f, 600, DWRITE_TEXT_ALIGNMENT_CENTER);
 
     float ry = curY + headerH + 4.0f;
-    if (maxRows == 0) {
-        UiToolkit::DrawLabel(rt, L"No processes match the current filter.",
+    if (rows.empty()) {
+        UiToolkit::DrawLabel(rt,
+            st.processSearchQuery.empty() ? L"No processes match the current filter."
+                                          : (L"No apps or processes matching \"" + st.processSearchQuery + L"\"."),
             D2D1::RectF(xName, ry, x + w - 14, ry + rowH), st.activeTheme.palette.secondaryText, ds, 9.2f, 400);
     }
 
-    for (size_t i = 0; i < maxRows; ++i) {
-        const auto& p = list[i];
+    for (size_t i = 0; i < rows.size(); ++i) {
+        const auto& r = rows[i];
         D2D1_RECT_F rowRc = D2D1::RectF(x + 6, ry, x + w - 6, ry + rowH - 2);
-        const bool isSel = (p.pid == st.selectedProcessPid);
+        const bool isSel = r.isGroup
+            ? (st.selectedProcessGroupKey == r.group->groupKey)
+            : (r.entry->pid == st.selectedProcessPid && st.selectedProcessGroupKey.empty());
         const bool isHov = !in.consumed && in.mouseX >= rowRc.left && in.mouseX <= rowRc.right &&
                            in.mouseY >= rowRc.top && in.mouseY <= rowRc.bottom;
 
         if (isSel || isHov || (i % 2 == 1)) {
             ColorRGBA bg = isSel ? st.activeTheme.palette.selection
                 : (isHov ? st.activeTheme.palette.hover.WithOpacity(0.55f)
-                         : st.activeTheme.palette.surfaceAlt.WithOpacity(0.45f));
+                         : st.activeTheme.palette.surfaceAlt.WithOpacity(r.isChild ? 0.30f : 0.45f));
             rt->CreateSolidColorBrush(ToD2D(bg), &br);
             rt->FillRoundedRectangle(D2D1::RoundedRect(rowRc, 4.0f, 4.0f), br.Get());
         }
 
-        UiToolkit::DrawLabel(rt, p.name, D2D1::RectF(xName, rowRc.top, xPid - 6, rowRc.bottom),
-            st.activeTheme.palette.foreground, ds, 9.2f, isSel ? 600 : 500);
-        UiToolkit::DrawLabel(rt, std::to_wstring(p.pid), D2D1::RectF(xPid, rowRc.top, xCpu - 4, rowRc.bottom),
-            st.activeTheme.palette.secondaryText, ds, 8.8f, 400, DWRITE_TEXT_ALIGNMENT_TRAILING);
+        const float midY = (rowRc.top + rowRc.bottom) * 0.5f;
 
-        ColorRGBA cpuCol = st.activeTheme.palette.foreground;
-        if (p.cpuPct >= 25.0) cpuCol = st.activeTheme.palette.statusCritical;
-        else if (p.cpuPct >= 8.0) cpuCol = st.activeTheme.palette.statusWarn;
-        UiToolkit::DrawLabel(rt, FormatPercent(p.cpuPct, 1), D2D1::RectF(xCpu, rowRc.top, xRam - 4, rowRc.bottom),
-            cpuCol, ds, 9.0f, 600, DWRITE_TEXT_ALIGNMENT_TRAILING);
+        if (r.isGroup) {
+            const ProcessGroup& g = *r.group;
+            const bool multi = g.members.size() > 1;
+            const bool expanded = multi && (st.expandedProcessGroups.find(g.groupKey) != st.expandedProcessGroups.end());
 
-        UiToolkit::DrawLabel(rt, FormatBytes(p.workingSetBytes, 0), D2D1::RectF(xRam, rowRc.top, xIo - 4, rowRc.bottom),
-            st.activeTheme.palette.foreground, ds, 9.0f, 500, DWRITE_TEXT_ALIGNMENT_TRAILING);
-
-        double ioTotal = p.ioReadBytesPerSec + p.ioWriteBytesPerSec;
-        UiToolkit::DrawLabel(rt, ioTotal > 1024.0 ? FormatSpeed(ioTotal, true) : L"0 K",
-            D2D1::RectF(xIo, rowRc.top, xThr - 4, rowRc.bottom),
-            st.activeTheme.palette.secondaryText, ds, 8.8f, 400, DWRITE_TEXT_ALIGNMENT_TRAILING);
-
-        UiToolkit::DrawLabel(rt, std::to_wstring(p.threadCount), D2D1::RectF(xThr, rowRc.top, xAct - 6, rowRc.bottom),
-            st.activeTheme.palette.secondaryText, ds, 8.8f, 400, DWRITE_TEXT_ALIGNMENT_TRAILING);
-
-        if (UiToolkit::DrawButton(rt, D2D1::RectF(xAct + 4, rowRc.top + 3, x + w - 14, rowRc.bottom - 3),
-                L"End", st.activeTheme, st.config->typography, in, false, false, true, 8.2f)) {
-            std::wstring err;
-            if (ProcessMonitor::TerminateProcessByPid(p.pid, err)) {
-                st.statusBanner = L"Ended " + p.name + L" (PID " + std::to_wstring(p.pid) + L").";
-                if (st.selectedProcessPid == p.pid) st.selectedProcessPid = 0;
-            } else {
-                st.statusBanner = err;
+            D2D1_RECT_F chevRc = D2D1::RectF(xName - 2.0f, rowRc.top + 2.0f, xName + 18.0f, rowRc.bottom - 2.0f);
+            bool chevClicked = false;
+            if (multi) {
+                UiToolkit::DrawLabel(rt, expanded ? L"▾" : L"▸", chevRc,
+                    st.activeTheme.palette.accent, ds, 9.5f, 700, DWRITE_TEXT_ALIGNMENT_CENTER);
+                if (!in.consumed && in.mouseJustReleased &&
+                    in.mouseX >= chevRc.left && in.mouseX <= chevRc.right &&
+                    in.mouseY >= chevRc.top && in.mouseY <= chevRc.bottom) {
+                    if (expanded) st.expandedProcessGroups.erase(g.groupKey);
+                    else st.expandedProcessGroups.insert(g.groupKey);
+                    in.consumed = true;
+                    chevClicked = true;
+                }
             }
-        } else if (isHov && in.mouseJustReleased && !in.consumed) {
-            st.selectedProcessPid = p.pid;
-            in.consumed = true;
+
+            const float iconLeft = xName + 20.0f;
+            DrawAppIcon(rt, D2D1::RectF(iconLeft, midY - 8.0f, iconLeft + 16.0f, midY + 8.0f),
+                g.primaryExePath, st.activeTheme.palette.accent);
+
+            std::wstring label = g.displayName;
+            if (multi) label += L"  (" + std::to_wstring(g.members.size()) + L")";
+            UiToolkit::DrawLabel(rt, label, D2D1::RectF(iconLeft + 22.0f, rowRc.top, xPid - 6, rowRc.bottom),
+                st.activeTheme.palette.foreground, ds, 9.2f, multi ? 600 : 500);
+
+            UiToolkit::DrawLabel(rt, std::to_wstring(g.primaryPid), D2D1::RectF(xPid, rowRc.top, xCpu - 4, rowRc.bottom),
+                st.activeTheme.palette.secondaryText, ds, 8.8f, 400, DWRITE_TEXT_ALIGNMENT_TRAILING);
+
+            ColorRGBA cpuCol = st.activeTheme.palette.foreground;
+            if (g.totalCpuPct >= 25.0) cpuCol = st.activeTheme.palette.statusCritical;
+            else if (g.totalCpuPct >= 8.0) cpuCol = st.activeTheme.palette.statusWarn;
+            UiToolkit::DrawLabel(rt, FormatPercent(g.totalCpuPct, 1), D2D1::RectF(xCpu, rowRc.top, xRam - 4, rowRc.bottom),
+                cpuCol, ds, 9.0f, 600, DWRITE_TEXT_ALIGNMENT_TRAILING);
+
+            UiToolkit::DrawLabel(rt, FormatBytes(g.totalWorkingSetBytes, 0), D2D1::RectF(xRam, rowRc.top, xIo - 4, rowRc.bottom),
+                st.activeTheme.palette.foreground, ds, 9.0f, 500, DWRITE_TEXT_ALIGNMENT_TRAILING);
+
+            double ioTotal = g.totalIoReadBytesPerSec + g.totalIoWriteBytesPerSec;
+            UiToolkit::DrawLabel(rt, ioTotal > 1024.0 ? FormatSpeed(ioTotal, true) : L"0 K",
+                D2D1::RectF(xIo, rowRc.top, xThr - 4, rowRc.bottom),
+                st.activeTheme.palette.secondaryText, ds, 8.8f, 400, DWRITE_TEXT_ALIGNMENT_TRAILING);
+
+            UiToolkit::DrawLabel(rt, std::to_wstring(g.totalThreads), D2D1::RectF(xThr, rowRc.top, xAct - 6, rowRc.bottom),
+                st.activeTheme.palette.secondaryText, ds, 8.8f, 400, DWRITE_TEXT_ALIGNMENT_TRAILING);
+
+            const wchar_t* btnTxt = multi ? L"End All" : L"End";
+            if (UiToolkit::DrawButton(rt, D2D1::RectF(xAct + 4, rowRc.top + 3, x + w - 14, rowRc.bottom - 3),
+                    btnTxt, st.activeTheme, st.config->typography, in, false, false, true, 8.2f)) {
+                if (multi) {
+                    std::vector<uint32_t> pids;
+                    pids.reserve(g.members.size());
+                    for (const auto& m : g.members) pids.push_back(m.pid);
+                    uint32_t killed = 0, failed = 0;
+                    std::wstring summary;
+                    ProcessMonitor::TerminateProcessGroup(pids, g.primaryPid, killed, failed, summary);
+                    st.statusBanner = g.displayName + L": " + summary;
+                    if (st.selectedProcessGroupKey == g.groupKey) st.selectedProcessGroupKey.clear();
+                } else {
+                    std::wstring err;
+                    if (ProcessMonitor::TerminateProcessByPid(g.primaryPid, err)) {
+                        st.statusBanner = L"Ended " + g.displayName + L" (PID " + std::to_wstring(g.primaryPid) + L").";
+                        if (st.selectedProcessGroupKey == g.groupKey) st.selectedProcessGroupKey.clear();
+                    } else {
+                        st.statusBanner = err;
+                    }
+                }
+                if (st.onRequestProcessRefresh) st.onRequestProcessRefresh();
+            } else if (!chevClicked && isHov && in.mouseJustReleased && !in.consumed) {
+                st.selectedProcessGroupKey = g.groupKey;
+                st.selectedProcessPid = g.primaryPid;
+                in.consumed = true;
+            }
+        } else {
+            const ProcessEntry& p = *r.entry;
+            float iconLeft = xName + (r.isChild ? 26.0f : 2.0f);
+            if (r.isChild) {
+                UiToolkit::DrawLabel(rt, L"└", D2D1::RectF(xName + 10.0f, rowRc.top, iconLeft, rowRc.bottom),
+                    st.activeTheme.palette.secondaryText, ds, 8.8f, 400);
+            }
+            DrawAppIcon(rt, D2D1::RectF(iconLeft, midY - 8.0f, iconLeft + 16.0f, midY + 8.0f),
+                p.exePath, st.activeTheme.palette.secondaryText);
+
+            std::wstring rowName = r.isChild
+                ? (p.name + (r.isParentMember ? L" (Parent)" : L""))
+                : p.name;
+            UiToolkit::DrawLabel(rt, rowName, D2D1::RectF(iconLeft + 22.0f, rowRc.top, xPid - 6, rowRc.bottom),
+                r.isChild ? st.activeTheme.palette.secondaryText : st.activeTheme.palette.foreground,
+                ds, r.isChild ? 8.8f : 9.2f, isSel ? 600 : (r.isParentMember ? 600 : 400));
+            UiToolkit::DrawLabel(rt, std::to_wstring(p.pid), D2D1::RectF(xPid, rowRc.top, xCpu - 4, rowRc.bottom),
+                st.activeTheme.palette.secondaryText, ds, 8.8f, 400, DWRITE_TEXT_ALIGNMENT_TRAILING);
+
+            ColorRGBA cpuCol = st.activeTheme.palette.foreground;
+            if (p.cpuPct >= 25.0) cpuCol = st.activeTheme.palette.statusCritical;
+            else if (p.cpuPct >= 8.0) cpuCol = st.activeTheme.palette.statusWarn;
+            UiToolkit::DrawLabel(rt, FormatPercent(p.cpuPct, 1), D2D1::RectF(xCpu, rowRc.top, xRam - 4, rowRc.bottom),
+                cpuCol, ds, 9.0f, 600, DWRITE_TEXT_ALIGNMENT_TRAILING);
+
+            UiToolkit::DrawLabel(rt, FormatBytes(p.workingSetBytes, 0), D2D1::RectF(xRam, rowRc.top, xIo - 4, rowRc.bottom),
+                st.activeTheme.palette.foreground, ds, 9.0f, 500, DWRITE_TEXT_ALIGNMENT_TRAILING);
+
+            double ioTotal = p.ioReadBytesPerSec + p.ioWriteBytesPerSec;
+            UiToolkit::DrawLabel(rt, ioTotal > 1024.0 ? FormatSpeed(ioTotal, true) : L"0 K",
+                D2D1::RectF(xIo, rowRc.top, xThr - 4, rowRc.bottom),
+                st.activeTheme.palette.secondaryText, ds, 8.8f, 400, DWRITE_TEXT_ALIGNMENT_TRAILING);
+
+            UiToolkit::DrawLabel(rt, std::to_wstring(p.threadCount), D2D1::RectF(xThr, rowRc.top, xAct - 6, rowRc.bottom),
+                st.activeTheme.palette.secondaryText, ds, 8.8f, 400, DWRITE_TEXT_ALIGNMENT_TRAILING);
+
+            if (UiToolkit::DrawButton(rt, D2D1::RectF(xAct + 4, rowRc.top + 3, x + w - 14, rowRc.bottom - 3),
+                    L"End", st.activeTheme, st.config->typography, in, false, false, true, 8.2f)) {
+                std::wstring err;
+                if (ProcessMonitor::TerminateProcessByPid(p.pid, err)) {
+                    st.statusBanner = L"Ended " + p.name + L" (PID " + std::to_wstring(p.pid) + L").";
+                    if (st.selectedProcessPid == p.pid) st.selectedProcessPid = 0;
+                    if (st.onRequestProcessRefresh) st.onRequestProcessRefresh();
+                } else {
+                    st.statusBanner = err;
+                }
+            } else if (isHov && in.mouseJustReleased && !in.consumed) {
+                st.selectedProcessGroupKey.clear();
+                st.selectedProcessPid = p.pid;
+                in.consumed = true;
+            }
         }
 
         ry += rowH;
@@ -336,11 +561,16 @@ float DashboardPages::RenderPower(ID2D1RenderTarget* rt, float x, float y, float
         D2D1::RectF(x + w * 0.55f, curY + 12, x + w - 18, curY + 34),
         st.activeTheme.palette.secondaryText, ds, 8.8f, 500, DWRITE_TEXT_ALIGNMENT_TRAILING);
 
+    GraphRenderConfig powerGc = st.config->graphs;
+    if (st.config->monitoring.lowEndMode) {
+        powerGc.smoothCurves = false;
+        powerGc.gradientFill = false;
+    }
     GraphRenderer::Draw(rt, D2D1::RectF(x + 18, curY + 42, x + w - 18, curY + 190),
         {{totV, st.activeTheme.palette.statusWarn},
          {cpuV, st.activeTheme.palette.cpuGraph},
          {gpuV, st.activeTheme.palette.gpuGraph}},
-        0.0f, maxW, st.config->graphs, st.activeTheme, false);
+        0.0f, maxW, powerGc, st.activeTheme, false);
     curY += 220.0f;
 
     // 3. Hardware Power Rails & Sources Table

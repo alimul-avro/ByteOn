@@ -2,6 +2,7 @@
 #include "../../resources/resource.h"
 #include "../core/WinUtils.h"
 #include "../graphics/D2DContext.h"
+#include "../graphics/ProcessIconCache.h"
 #include "../graphics/VectorIcons.h"
 
 #include <windowsx.h>
@@ -83,6 +84,7 @@ bool DashboardWindow::Create(HINSTANCE hInst) {
 }
 
 void DashboardWindow::Destroy() {
+    ProcessIconCache::Instance().Clear();
     rt_.Reset();
     if (hwnd_) {
         DestroyWindow(hwnd_);
@@ -100,11 +102,13 @@ void DashboardWindow::Show(DashboardPage page) {
     if (IsIconic(hwnd_)) ShowWindow(hwnd_, SW_RESTORE);
     ShowWindow(hwnd_, SW_SHOW);
     SetForegroundWindow(hwnd_);
+    if (onPageStateChanged_) onPageStateChanged_(true, state_.activePage);
     Invalidate();
 }
 
 void DashboardWindow::Hide() {
     if (hwnd_) ShowWindow(hwnd_, SW_HIDE);
+    if (onPageStateChanged_) onPageStateChanged_(false, state_.activePage);
 }
 
 void DashboardWindow::RefreshState() {
@@ -161,7 +165,9 @@ void DashboardWindow::Render() {
     if (state_.activePage != lastRenderedPage_) {
         scrollY_ = 0.0f;
         input_.openDropdownId = 0;
+        input_.focusedTextId = 0;
         lastRenderedPage_ = state_.activePage;
+        if (onPageStateChanged_) onPageStateChanged_(IsVisible(), state_.activePage);
     }
 
     input_.consumed = false;
@@ -275,11 +281,15 @@ void DashboardWindow::Render() {
 
     HRESULT hr = rt_->EndDraw();
     if (hr == D2DERR_RECREATE_TARGET) {
+        ProcessIconCache::Instance().Clear();
         rt_.Reset();
     }
 
     input_.mouseJustPressed = false;
     input_.mouseJustReleased = false;
+    input_.typedChars.clear();
+    input_.keyBackspace = false;
+    input_.keyEscape = false;
 }
 
 LRESULT CALLBACK DashboardWindow::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
@@ -334,8 +344,70 @@ LRESULT DashboardWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
     case WM_MOUSEMOVE: {
         input_.mouseX = static_cast<float>(GET_X_LPARAM(lParam)) / dpiScale;
         input_.mouseY = static_cast<float>(GET_Y_LPARAM(lParam)) / dpiScale;
-        Invalidate();
+        const ULONGLONG now = GetTickCount64();
+        const ULONGLONG throttleMs = (state_.config && state_.config->monitoring.lowEndMode) ? 45ULL : 16ULL;
+        if (input_.mouseDown || (now - lastMouseMoveRepaint_) >= throttleMs) {
+            lastMouseMoveRepaint_ = now;
+            Invalidate();
+        }
         return 0;
+    }
+
+    case WM_KEYDOWN: {
+        if (state_.activePage == DashboardPage::Processes) {
+            if (wParam == 'F' && (GetKeyState(VK_CONTROL) & 0x8000)) {
+                input_.focusedTextId = 7001;
+                Invalidate();
+                return 0;
+            }
+            if (wParam == VK_ESCAPE && (input_.focusedTextId == 7001 || !state_.processSearchQuery.empty())) {
+                input_.focusedTextId = 7001;
+                input_.keyEscape = true;
+                Render();
+                Invalidate();
+                return 0;
+            }
+        }
+        break;
+    }
+
+    case WM_CHAR: {
+        if (state_.activePage == DashboardPage::Processes) {
+            const wchar_t ch = static_cast<wchar_t>(wParam);
+            if (ch == 0x08) { // Backspace
+                if (input_.focusedTextId == 7001 || !state_.processSearchQuery.empty()) {
+                    input_.focusedTextId = 7001;
+                    input_.keyBackspace = true;
+                    Invalidate();
+                    return 0;
+                }
+            } else if (ch == 0x16) { // Ctrl+V paste Unicode text
+                input_.focusedTextId = 7001;
+                if (OpenClipboard(hwnd_)) {
+                    HANDLE hData = GetClipboardData(CF_UNICODETEXT);
+                    if (hData) {
+                        const wchar_t* psz = static_cast<const wchar_t*>(GlobalLock(hData));
+                        if (psz) {
+                            for (const wchar_t* p = psz; *p && input_.typedChars.size() < 64; ++p) {
+                                if (*p >= 0x20) input_.typedChars.push_back(*p);
+                            }
+                            GlobalUnlock(hData);
+                        }
+                    }
+                    CloseClipboard();
+                    Invalidate();
+                }
+                return 0;
+            } else if (ch >= 0x20) {
+                input_.focusedTextId = 7001;
+                if (input_.typedChars.size() < 64) {
+                    input_.typedChars.push_back(ch);
+                }
+                Invalidate();
+                return 0;
+            }
+        }
+        break;
     }
 
     case WM_LBUTTONDOWN: {
