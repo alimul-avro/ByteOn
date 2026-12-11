@@ -56,6 +56,9 @@ JsonValue TaskbarConfig::ToJson() const {
     v.Set("showMiniGraph", showMiniGraph);
     v.Set("separator", static_cast<int>(separator));
     v.Set("alignment", static_cast<int>(alignment));
+    v.Set("surfaceStyle", static_cast<int>(surfaceStyle));
+    v.Set("colorMode", static_cast<int>(colorMode));
+    v.Set("graphStyle", static_cast<int>(graphStyle));
     v.Set("offsetXPx", offsetXPx);
     v.Set("offsetYPx", offsetYPx);
     v.Set("hideInFullscreen", hideInFullscreen);
@@ -103,6 +106,9 @@ TaskbarConfig TaskbarConfig::FromJson(const JsonValue& v) {
     if (v.Has("showMiniGraph")) tc.showMiniGraph = v.Get("showMiniGraph").AsBool(false);
     if (v.Has("separator")) tc.separator = static_cast<TaskbarSeparatorStyle>(std::clamp(v.Get("separator").AsInt(3), 0, 3));
     if (v.Has("alignment")) tc.alignment = static_cast<TaskbarAlignment>(std::clamp(v.Get("alignment").AsInt(1), 0, 2));
+    if (v.Has("surfaceStyle")) tc.surfaceStyle = static_cast<TaskbarSurfaceStyle>(std::clamp(v.Get("surfaceStyle").AsInt(0), 0, 3));
+    if (v.Has("colorMode")) tc.colorMode = static_cast<TaskbarColorMode>(std::clamp(v.Get("colorMode").AsInt(0), 0, 3));
+    if (v.Has("graphStyle")) tc.graphStyle = static_cast<TaskbarGraphStyle>(std::clamp(v.Get("graphStyle").AsInt(4), 0, 5));
     if (v.Has("offsetXPx")) tc.offsetXPx = std::clamp(v.Get("offsetXPx").AsInt(0), -400, 400);
     if (v.Has("offsetYPx")) tc.offsetYPx = std::clamp(v.Get("offsetYPx").AsInt(0), -60, 60);
     if (v.Has("hideInFullscreen")) tc.hideInFullscreen = v.Get("hideInFullscreen").AsBool(true);
@@ -167,6 +173,7 @@ JsonValue GeneralConfig::ToJson() const {
     v.Set("checkUpdates", checkUpdates);
     v.Set("language", language);
     v.Set("firstLaunchCompleted", firstLaunchCompleted);
+    v.Set("sidebarCollapsed", sidebarCollapsed);
     return v;
 }
 
@@ -179,6 +186,7 @@ GeneralConfig GeneralConfig::FromJson(const JsonValue& v) {
     if (v.Has("checkUpdates")) g.checkUpdates = v.Get("checkUpdates").AsBool(false);
     if (v.Has("language")) g.language = v.Get("language").AsString("en-US");
     if (v.Has("firstLaunchCompleted")) g.firstLaunchCompleted = v.Get("firstLaunchCompleted").AsBool(false);
+    if (v.Has("sidebarCollapsed")) g.sidebarCollapsed = v.Get("sidebarCollapsed").AsBool(false);
     return g;
 }
 

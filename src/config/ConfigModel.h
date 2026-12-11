@@ -71,6 +71,29 @@ enum class TaskbarAlignment : uint8_t {
     Right = 2
 };
 
+enum class TaskbarSurfaceStyle : uint8_t {
+    SeamlessBlend = 0, // TrafficMonitor-style transparent blend over Win10/11 taskbar
+    FrostedPill = 1,   // Translucent glass pill with subtle hairline border
+    SolidCard = 2,     // Theme surface background card
+    AccentBar = 3      // Transparent blend + colored bottom underline indicator
+};
+
+enum class TaskbarColorMode : uint8_t {
+    MetricColored = 0,    // Distinct bright color per metric + green/orange Down/Up
+    ThemeForeground = 1,  // Active theme foreground & secondary ink
+    AdaptiveTaskbar = 2,  // High-contrast Windows ink adapting to dark/light backdrop
+    ThresholdHeatmap = 3  // Dynamic green -> amber -> red usage coloring
+};
+
+enum class TaskbarGraphStyle : uint8_t {
+    None = 0,
+    SparklineArea = 1,  // Smooth/sharp area graph beside metric
+    SparklineLine = 2,  // Crisp line graph beside metric
+    MiniBars = 3,       // 8-bar equalizer histogram beside metric
+    InlineMeter = 4,    // Compact horizontal utilization bar inside item (0px extra width)
+    BackdropGraph = 5   // Subtle translucent live area fill behind item text (0px extra width)
+};
+
 struct TaskbarModuleConfig {
     MetricKind kind = MetricKind::Cpu;
     bool enabled = true;
@@ -100,6 +123,9 @@ struct TaskbarConfig {
     bool showMiniGraph = false;
     TaskbarSeparatorStyle separator = TaskbarSeparatorStyle::Space;
     TaskbarAlignment alignment = TaskbarAlignment::Center;
+    TaskbarSurfaceStyle surfaceStyle = TaskbarSurfaceStyle::SeamlessBlend;
+    TaskbarColorMode colorMode = TaskbarColorMode::MetricColored;
+    TaskbarGraphStyle graphStyle = TaskbarGraphStyle::InlineMeter;
     int offsetXPx = 0;
     int offsetYPx = 0;
     bool hideInFullscreen = true;
@@ -138,6 +164,7 @@ struct GeneralConfig {
     bool checkUpdates = false;
     std::string language = "en-US";
     bool firstLaunchCompleted = false;
+    bool sidebarCollapsed = false;
 
     JsonValue ToJson() const;
     static GeneralConfig FromJson(const JsonValue& v);

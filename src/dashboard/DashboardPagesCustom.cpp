@@ -66,40 +66,61 @@ float DashboardPages::RenderTaskbar(ID2D1RenderTarget* rt, float x, float y, flo
     auto& tb = st.config->taskbar;
 
     // 1. LIVE TASKBAR PREVIEW STRIP
-    D2D1_RECT_F prevCard = D2D1::RectF(x, curY, x + w, curY + 98.0f);
+    D2D1_RECT_F prevCard = D2D1::RectF(x, curY, x + w, curY + 104.0f);
     UiToolkit::DrawCard(rt, prevCard, st.activeTheme);
     UiToolkit::DrawLabel(rt, L"Live Taskbar Preview", D2D1::RectF(x + 16, curY + 10, x + 220, curY + 30),
         st.activeTheme.palette.foreground, ds, 10.5f, 600);
-    UiToolkit::DrawLabel(rt, L"Updates instantaneously as you edit settings", D2D1::RectF(x + 220, curY + 10, x + w - 16, curY + 30),
-        st.activeTheme.palette.secondaryText, ds, 8.8f, 400, DWRITE_TEXT_ALIGNMENT_TRAILING);
+    if (UiToolkit::DrawButton(rt, D2D1::RectF(x + w - 166, curY + 8, x + w - 14, curY + 32),
+            st.previewLightTaskbar ? L"Backdrop: Light Win11" : L"Backdrop: Dark Win11",
+            st.activeTheme, st.config->typography, in, false, st.previewLightTaskbar, false, 8.2f)) {
+        st.previewLightTaskbar = !st.previewLightTaskbar;
+    }
 
     // Simulated Windows 11 taskbar strip
-    D2D1_RECT_F simBar = D2D1::RectF(x + 14, curY + 36, x + w - 14, curY + 84);
+    D2D1_RECT_F simBar = D2D1::RectF(x + 14, curY + 38, x + w - 14, curY + 88);
     Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> br;
-    ColorRGBA simBg = st.activeTheme.style.isDark ? ColorRGBA(18, 22, 30, 255) : ColorRGBA(228, 234, 242, 255);
+    const bool simLight = st.previewLightTaskbar;
+    ColorRGBA simBg = simLight ? ColorRGBA(228, 234, 244, 255) : ColorRGBA(20, 24, 34, 255);
     rt->CreateSolidColorBrush(ToD2D(simBg), &br);
     rt->FillRoundedRectangle(D2D1::RoundedRect(simBar, 8.0f, 8.0f), br.Get());
+    br->SetColor(ToD2D(simLight ? ColorRGBA(185, 196, 214, 180) : ColorRGBA(58, 70, 92, 160)));
+    rt->DrawRoundedRectangle(D2D1::RoundedRect(simBar, 8.0f, 8.0f), br.Get(), 1.0f);
 
-    // Render live TaskbarRenderer right-aligned inside simulated taskbar
+    // Simulated Windows 11 Start glyph on far left
+    {
+        float sx = simBar.left + 16.0f;
+        float sy = simBar.top + 17.0f;
+        br->SetColor(ToD2D(ColorRGBA(37, 150, 245, 255)));
+        rt->FillRectangle(D2D1::RectF(sx, sy, sx + 7.0f, sy + 7.0f), br.Get());
+        rt->FillRectangle(D2D1::RectF(sx + 8.5f, sy, sx + 15.5f, sy + 7.0f), br.Get());
+        rt->FillRectangle(D2D1::RectF(sx, sy + 8.5f, sx + 7.0f, sy + 15.5f), br.Get());
+        rt->FillRectangle(D2D1::RectF(sx + 8.5f, sy + 8.5f, sx + 15.5f, sy + 15.5f), br.Get());
+    }
+
+    // Render live TaskbarRenderer inside simulated taskbar (adapt theme.style.isDark when testing SeamlessBlend/AccentBar)
+    ThemeDefinition simTheme = st.activeTheme;
+    if (tb.surfaceStyle == TaskbarSurfaceStyle::SeamlessBlend || tb.surfaceStyle == TaskbarSurfaceStyle::AccentBar) {
+        simTheme.style.isDark = !simLight;
+    }
     const float barH = 40.0f;
     auto measured = TaskbarRenderer::Measure(barH, *st.snapshot, *st.config);
-    const float availSimW = std::max(60.0f, (simBar.right - simBar.left) - 70.0f);
+    const float availSimW = std::max(60.0f, (simBar.right - simBar.left) - 104.0f);
     const float drawW = std::min(measured.widthDip, availSimW);
     const float simX = (tb.position == TaskbarPosition::Left)
-        ? (simBar.left + 12.0f) : (simBar.right - 56.0f - drawW);
-    const float simY = simBar.top + (48.0f - barH) * 0.5f;
+        ? (simBar.left + 44.0f) : (simBar.right - 56.0f - drawW);
+    const float simY = simBar.top + (50.0f - barH) * 0.5f;
 
     D2D1_MATRIX_3X2_F oldXf;
     rt->GetTransform(&oldXf);
     rt->SetTransform(D2D1::Matrix3x2F::Translation(simX, simY) * oldXf);
-    TaskbarRenderer::Render(rt, drawW, barH, *st.snapshot, *st.config, st.activeTheme, nullptr, true);
+    TaskbarRenderer::Render(rt, drawW, barH, *st.snapshot, *st.config, simTheme, nullptr, true);
     rt->SetTransform(oldXf);
 
     // Simulated tray clock on far right
-    UiToolkit::DrawLabel(rt, L"15:46", D2D1::RectF(simBar.right - 50, simBar.top + 6, simBar.right - 8, simBar.bottom - 6),
-        st.activeTheme.style.isDark ? ColorRGBA(220, 226, 235, 255) : ColorRGBA(30, 41, 59, 255),
-        ds, 8.5f, 500, DWRITE_TEXT_ALIGNMENT_CENTER);
-    curY += 110.0f;
+    UiToolkit::DrawLabel(rt, L"15:46", D2D1::RectF(simBar.right - 52, simBar.top + 6, simBar.right - 8, simBar.bottom - 6),
+        simLight ? ColorRGBA(26, 36, 52, 255) : ColorRGBA(228, 234, 244, 255),
+        ds, 8.6f, 500, DWRITE_TEXT_ALIGNMENT_CENTER);
+    curY += 116.0f;
 
     // 2. PROFILE MANAGER BAR
     D2D1_RECT_F profCard = D2D1::RectF(x, curY, x + w, curY + 98.0f);
@@ -175,8 +196,8 @@ float DashboardPages::RenderTaskbar(ID2D1RenderTarget* rt, float x, float y, flo
     }
     curY += 110.0f;
 
-    // 3. LAYOUT & BEHAVIOR CONTROLS
-    D2D1_RECT_F layCard = D2D1::RectF(x, curY, x + w, curY + 350.0f);
+    // 3. LAYOUT, BLENDING, COLOR & GRAPH CONTROLS
+    D2D1_RECT_F layCard = D2D1::RectF(x, curY, x + w, curY + 468.0f);
     UiToolkit::DrawCard(rt, layCard, st.activeTheme);
     float ly = curY + 12.0f;
     if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 16, ly, x + w - 16, ly + 34),
@@ -222,6 +243,65 @@ float DashboardPages::RenderTaskbar(ID2D1RenderTarget* rt, float x, float y, flo
         });
     ly += 38.0f;
 
+    // Blending Style + Text Color Style
+    std::vector<std::wstring> surfOpts{
+        L"Seamless Blend (TrafficMonitor)", L"Frosted Glass Pill",
+        L"Solid Theme Card", L"Accent Underline Bar"
+    };
+    UiToolkit::DrawLabel(rt, L"Taskbar Blend Style", D2D1::RectF(x + 16, ly, x + 170, ly + 30), st.activeTheme.palette.foreground, ds, 9.5f, 500);
+    UiToolkit::DrawDropdown(rt, 2006, D2D1::RectF(x + 175, ly, x + w * 0.5f - 8, ly + 30),
+        surfOpts, static_cast<int>(tb.surfaceStyle), st.activeTheme, st.config->typography, in, [&tb, &st](int idx) {
+            tb.surfaceStyle = static_cast<TaskbarSurfaceStyle>(idx);
+            if (st.onConfigChanged) st.onConfigChanged();
+        });
+
+    std::vector<std::wstring> colOpts{
+        L"Metric Colored (TrafficMonitor)", L"Theme Foreground",
+        L"Adaptive Taskbar Ink", L"Threshold Heatmap"
+    };
+    UiToolkit::DrawLabel(rt, L"Text Color Style", D2D1::RectF(x + w * 0.5f + 8, ly, x + w * 0.5f + 130, ly + 30), st.activeTheme.palette.foreground, ds, 9.5f, 500);
+    UiToolkit::DrawDropdown(rt, 2007, D2D1::RectF(x + w * 0.5f + 135, ly, x + w - 16, ly + 30),
+        colOpts, static_cast<int>(tb.colorMode), st.activeTheme, st.config->typography, in, [&tb, &st](int idx) {
+            tb.colorMode = static_cast<TaskbarColorMode>(idx);
+            if (st.onConfigChanged) st.onConfigChanged();
+        });
+    ly += 38.0f;
+
+    // Graph View Variation + Bold Quick Toggle
+    std::vector<std::wstring> grOpts{
+        L"None", L"Sparkline Area", L"Sparkline Line",
+        L"Mini Equalizer Bars", L"Inline Progress Meter", L"Backdrop Fill Graph"
+    };
+    UiToolkit::DrawLabel(rt, L"Graph Variation", D2D1::RectF(x + 16, ly, x + 170, ly + 30), st.activeTheme.palette.foreground, ds, 9.5f, 500);
+    UiToolkit::DrawDropdown(rt, 2008, D2D1::RectF(x + 175, ly, x + w * 0.5f - 8, ly + 30),
+        grOpts, static_cast<int>(tb.graphStyle), st.activeTheme, st.config->typography, in, [&tb, &st](int idx) {
+            tb.graphStyle = static_cast<TaskbarGraphStyle>(idx);
+            tb.showMiniGraph = (tb.graphStyle == TaskbarGraphStyle::SparklineArea ||
+                                tb.graphStyle == TaskbarGraphStyle::SparklineLine ||
+                                tb.graphStyle == TaskbarGraphStyle::MiniBars);
+            if (st.onConfigChanged) st.onConfigChanged();
+        });
+
+    if (UiToolkit::DrawButton(rt, D2D1::RectF(x + w - 166, ly, x + w - 16, ly + 30),
+            L"All Font Settings →", st.activeTheme, st.config->typography, in, false, false, false, 8.6f)) {
+        st.activePage = DashboardPage::Settings;
+        st.settingsTab = SettingsSubTab::Fonts;
+    }
+    bool boldNum = (st.config->typography.global.weight >= 600);
+    if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + w * 0.5f + 8, ly, x + w - 178, ly + 30),
+            L"Bold Font", L"", boldNum, st.activeTheme, st.config->typography, in)) {
+        st.config->typography.global.weight = boldNum ? 600 : 400;
+        if (st.onConfigChanged) st.onConfigChanged();
+    }
+    ly += 38.0f;
+
+    if (UiToolkit::DrawSlider(rt, 2104, D2D1::RectF(x + 16, ly, x + w - 16, ly + 28),
+            L"Taskbar Font Size", st.config->typography.global.sizePt, 7.5f, 16.0f, L" pt", 1,
+            st.activeTheme, st.config->typography, in)) {
+        if (st.onConfigChanged) st.onConfigChanged();
+    }
+    ly += 34.0f;
+
     // Visual checkboxes row (with crisp column separation)
     const float togW = (w - 64.0f) / 3.0f;
     if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 16, ly, x + 16 + togW - 12, ly + 30), L"Show Icons", L"", tb.showIcons, st.activeTheme, st.config->typography, in)) {
@@ -231,6 +311,11 @@ float DashboardPages::RenderTaskbar(ID2D1RenderTarget* rt, float x, float y, flo
         if (st.onConfigChanged) st.onConfigChanged();
     }
     if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 48 + togW * 2, ly, x + w - 16, ly + 30), L"Mini Graphs", L"", tb.showMiniGraph, st.activeTheme, st.config->typography, in)) {
+        if (tb.showMiniGraph && (tb.graphStyle == TaskbarGraphStyle::None || tb.graphStyle == TaskbarGraphStyle::InlineMeter || tb.graphStyle == TaskbarGraphStyle::BackdropGraph)) {
+            tb.graphStyle = TaskbarGraphStyle::SparklineArea;
+        } else if (!tb.showMiniGraph && (tb.graphStyle == TaskbarGraphStyle::SparklineArea || tb.graphStyle == TaskbarGraphStyle::SparklineLine || tb.graphStyle == TaskbarGraphStyle::MiniBars)) {
+            tb.graphStyle = TaskbarGraphStyle::InlineMeter;
+        }
         if (st.onConfigChanged) st.onConfigChanged();
     }
     ly += 36.0f;
@@ -265,7 +350,7 @@ float DashboardPages::RenderTaskbar(ID2D1RenderTarget* rt, float x, float y, flo
         tb = TaskbarConfig();
         if (st.onConfigChanged) st.onConfigChanged();
     }
-    curY += 362.0f;
+    curY += 480.0f;
 
     // 4. MODULE ORDER & PER-MODULE SUB-METRICS EDITOR
     const float modCardH = 54.0f + static_cast<float>(tb.modules.size()) * 48.0f;

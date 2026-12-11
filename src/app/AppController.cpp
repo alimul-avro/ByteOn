@@ -136,7 +136,7 @@ bool AppController::Initialize(HINSTANCE hInst, bool startMinimized, int initial
     if (!hideDash || initialPageOverride >= 0) {
         DashboardPage pg = (initialPageOverride >= 0 && initialPageOverride < static_cast<int>(DashboardPage::Count))
             ? static_cast<DashboardPage>(initialPageOverride)
-            : DashboardPage::Overview;
+            : DashboardPage::Processes;
         dashboardWnd_.Show(pg);
     }
 

@@ -111,6 +111,27 @@ bool PresetGallery::ApplyPreset(const std::string& presetId, AppConfig& cfg) {
             cfg.theme.activeThemeId = p.themeId;
             cfg.taskbar.layout = p.layout;
             cfg.taskbar.showMiniGraph = p.showMiniGraph;
+            if (p.id == "cyber") {
+                cfg.taskbar.surfaceStyle = TaskbarSurfaceStyle::FrostedPill;
+                cfg.taskbar.colorMode = TaskbarColorMode::MetricColored;
+                cfg.taskbar.graphStyle = TaskbarGraphStyle::MiniBars;
+            } else if (p.id == "amoled" || p.id == "terminal") {
+                cfg.taskbar.surfaceStyle = TaskbarSurfaceStyle::SolidCard;
+                cfg.taskbar.colorMode = (p.id == "terminal") ? TaskbarColorMode::ThemeForeground : TaskbarColorMode::MetricColored;
+                cfg.taskbar.graphStyle = (p.id == "terminal") ? TaskbarGraphStyle::MiniBars : TaskbarGraphStyle::SparklineArea;
+            } else if (p.id == "frost") {
+                cfg.taskbar.surfaceStyle = TaskbarSurfaceStyle::FrostedPill;
+                cfg.taskbar.colorMode = TaskbarColorMode::ThemeForeground;
+                cfg.taskbar.graphStyle = TaskbarGraphStyle::InlineMeter;
+            } else if (p.id == "battery_saver" || p.id == "minimal_blue") {
+                cfg.taskbar.surfaceStyle = TaskbarSurfaceStyle::SeamlessBlend;
+                cfg.taskbar.colorMode = (p.id == "battery_saver") ? TaskbarColorMode::ThresholdHeatmap : TaskbarColorMode::MetricColored;
+                cfg.taskbar.graphStyle = TaskbarGraphStyle::None;
+            } else {
+                cfg.taskbar.surfaceStyle = TaskbarSurfaceStyle::SeamlessBlend;
+                cfg.taskbar.colorMode = TaskbarColorMode::MetricColored;
+                cfg.taskbar.graphStyle = TaskbarGraphStyle::InlineMeter;
+            }
             cfg.taskbar.showIcons = (p.layout != TaskbarLayoutType::TextOnly);
             cfg.taskbar.showLabels = (p.layout != TaskbarLayoutType::IconOnly && p.layout != TaskbarLayoutType::IconPercent);
             cfg.typography.global.family = p.fontFamily;

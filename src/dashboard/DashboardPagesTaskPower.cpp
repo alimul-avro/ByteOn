@@ -518,11 +518,12 @@ float DashboardPages::RenderPower(ID2D1RenderTarget* rt, float x, float y, float
         UiToolkit::DrawLabel(rt, pw.gpuWatts ? FormatWatts(*pw.gpuWatts, 1) : L"N/A",
             D2D1::RectF(rc.left + 16, rc.top + 34, rc.right - 16, rc.top + 68),
             st.activeTheme.palette.gpuGraph, ds, 20.0f, 700);
-        std::wstring sub = pw.gpuWatts ? L"Measured via NVML"
-            : (pw.gpuPowerLimitWatts ? (L"Sensor not exposed (Limit " + FormatWatts(*pw.gpuPowerLimitWatts, 0) + L")")
-                                     : L"No GPU power telemetry exposed");
+        std::wstring sub = !pw.gpuPowerSource.empty() ? pw.gpuPowerSource
+            : (pw.gpuWatts ? L"Measured GPU Power"
+            : (pw.gpuPowerLimitWatts ? (L"No board power sensor (Limit " + FormatWatts(*pw.gpuPowerLimitWatts, 0) + L")")
+                                     : L"No GPU power telemetry exposed"));
         UiToolkit::DrawLabel(rt, sub, D2D1::RectF(rc.left + 16, rc.top + 74, rc.right - 16, rc.bottom - 10),
-            st.activeTheme.palette.secondaryText, ds, 8.6f, 400);
+            st.activeTheme.palette.secondaryText, ds, 8.2f, 400);
     }
 
     // Card 3: Total System Power

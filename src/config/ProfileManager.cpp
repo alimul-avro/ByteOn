@@ -61,6 +61,9 @@ const std::vector<ProfileEntry>& ProfileManager::GetBuiltins() const {
             p.config.taskbar.layout = TaskbarLayoutType::Minimal;
             p.config.taskbar.showLabels = false;
             p.config.taskbar.showMiniGraph = false;
+            p.config.taskbar.surfaceStyle = TaskbarSurfaceStyle::SeamlessBlend;
+            p.config.taskbar.colorMode = TaskbarColorMode::AdaptiveTaskbar;
+            p.config.taskbar.graphStyle = TaskbarGraphStyle::None;
             for (auto& m : p.config.taskbar.modules) {
                 m.enabled = (m.kind == MetricKind::Cpu || m.kind == MetricKind::Network);
                 m.showSecondary = (m.kind == MetricKind::Network);
@@ -78,8 +81,11 @@ const std::vector<ProfileEntry>& ProfileManager::GetBuiltins() const {
             p.config = AppConfig::MakeDefault();
             p.config.activeProfileId = p.id;
             p.config.theme.activeThemeId = "cyber_cyan";
-            p.config.taskbar.layout = TaskbarLayoutType::IconValueGraph;
-            p.config.taskbar.showMiniGraph = true;
+            p.config.taskbar.layout = TaskbarLayoutType::Standard;
+            p.config.taskbar.showMiniGraph = false;
+            p.config.taskbar.surfaceStyle = TaskbarSurfaceStyle::FrostedPill;
+            p.config.taskbar.colorMode = TaskbarColorMode::MetricColored;
+            p.config.taskbar.graphStyle = TaskbarGraphStyle::BackdropGraph;
             p.config.monitoring.refreshIntervalMs = 750;
             for (auto& m : p.config.taskbar.modules) {
                 m.enabled = (m.kind == MetricKind::Cpu || m.kind == MetricKind::Gpu || m.kind == MetricKind::Ram || m.kind == MetricKind::Network || m.kind == MetricKind::Power);
@@ -100,6 +106,9 @@ const std::vector<ProfileEntry>& ProfileManager::GetBuiltins() const {
             p.config.activeProfileId = p.id;
             p.config.theme.activeThemeId = "professional";
             p.config.taskbar.layout = TaskbarLayoutType::Standard;
+            p.config.taskbar.surfaceStyle = TaskbarSurfaceStyle::SeamlessBlend;
+            p.config.taskbar.colorMode = TaskbarColorMode::MetricColored;
+            p.config.taskbar.graphStyle = TaskbarGraphStyle::InlineMeter;
             for (auto& m : p.config.taskbar.modules) {
                 m.enabled = (m.kind != MetricKind::Gpu);
             }
@@ -139,6 +148,9 @@ const std::vector<ProfileEntry>& ProfileManager::GetBuiltins() const {
             p.config.theme.activeThemeId = "battery_saver";
             p.config.taskbar.layout = TaskbarLayoutType::Compact;
             p.config.taskbar.showMiniGraph = false;
+            p.config.taskbar.surfaceStyle = TaskbarSurfaceStyle::SeamlessBlend;
+            p.config.taskbar.colorMode = TaskbarColorMode::ThresholdHeatmap;
+            p.config.taskbar.graphStyle = TaskbarGraphStyle::None;
             p.config.animations.enabled = false;
             p.config.monitoring.refreshIntervalMs = 2000;
             p.config.monitoring.lowEndMode = true;
@@ -160,6 +172,9 @@ const std::vector<ProfileEntry>& ProfileManager::GetBuiltins() const {
             p.config.activeProfileId = p.id;
             p.config.taskbar.layout = TaskbarLayoutType::Detailed;
             p.config.taskbar.showMiniGraph = true;
+            p.config.taskbar.surfaceStyle = TaskbarSurfaceStyle::FrostedPill;
+            p.config.taskbar.colorMode = TaskbarColorMode::MetricColored;
+            p.config.taskbar.graphStyle = TaskbarGraphStyle::MiniBars;
             for (auto& m : p.config.taskbar.modules) {
                 m.enabled = true;
                 m.showPrimary = true;

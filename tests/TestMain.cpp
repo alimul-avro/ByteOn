@@ -121,26 +121,47 @@ void RenderQaVisuals(const std::filesystem::path& outDir) {
         fac->CreateWicBitmapRenderTarget(bmp.Get(), &props, &rt);
     };
 
-    // 1. Taskbar Variations Showcase (Midnight Standard, Cyber IconValueGraph, Pure White Compact)
+    // 1. Taskbar Blend & Graph Variations Showcase (4 realistic Win11/Win10 taskbar strips)
     {
         Microsoft::WRL::ComPtr<IWICBitmap> bmp;
         Microsoft::WRL::ComPtr<ID2D1RenderTarget> rt;
-        makeRt(920, 210, bmp, rt);
+        makeRt(940, 285, bmp, rt);
         rt->BeginDraw();
-        rt->Clear(D2D1::ColorF(0.06f, 0.08f, 0.12f, 1.0f));
+        rt->Clear(D2D1::ColorF(0.05f, 0.07f, 0.11f, 1.0f));
 
-        struct ShowcaseRow { const char* themeId; TaskbarLayoutType layout; bool miniGraph; float y; };
-        ShowcaseRow rows[] = {
-            {"midnight", TaskbarLayoutType::Standard, false, 16.0f},
-            {"cyber_cyan", TaskbarLayoutType::IconValueGraph, true, 78.0f},
-            {"pure_white", TaskbarLayoutType::Compact, false, 140.0f}
+        struct ShowcaseRow {
+            const char* themeId;
+            TaskbarLayoutType layout;
+            TaskbarSurfaceStyle surf;
+            TaskbarColorMode col;
+            TaskbarGraphStyle graph;
+            bool lightWinBar;
+            float y;
         };
+        ShowcaseRow rows[] = {
+            {"midnight",   TaskbarLayoutType::Standard,       TaskbarSurfaceStyle::SeamlessBlend, TaskbarColorMode::MetricColored,   TaskbarGraphStyle::InlineMeter,   false, 16.0f},
+            {"midnight",   TaskbarLayoutType::Standard,       TaskbarSurfaceStyle::SeamlessBlend, TaskbarColorMode::MetricColored,   TaskbarGraphStyle::BackdropGraph, false, 82.0f},
+            {"cyber_cyan", TaskbarLayoutType::IconValueGraph, TaskbarSurfaceStyle::FrostedPill,   TaskbarColorMode::MetricColored,   TaskbarGraphStyle::MiniBars,      false, 148.0f},
+            {"pure_white", TaskbarLayoutType::Compact,        TaskbarSurfaceStyle::SeamlessBlend, TaskbarColorMode::AdaptiveTaskbar, TaskbarGraphStyle::SparklineLine, true,  214.0f}
+        };
+
+        Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> barBr;
+        rt->CreateSolidColorBrush(D2D1::ColorF(0, 0, 0, 1), &barBr);
         for (const auto& r : rows) {
+            // Draw simulated Windows taskbar strip behind each variation
+            rt->SetTransform(D2D1::Matrix3x2F::Identity());
+            D2D1_RECT_F simRc = D2D1::RectF(14.0f, r.y - 3.0f, 926.0f, r.y + 47.0f);
+            barBr->SetColor(r.lightWinBar ? D2D1::ColorF(0.89f, 0.92f, 0.96f, 1.0f) : D2D1::ColorF(0.09f, 0.11f, 0.16f, 1.0f));
+            rt->FillRoundedRectangle(D2D1::RoundedRect(simRc, 8.0f, 8.0f), barBr.Get());
+
             AppConfig c = cfg;
             c.taskbar.layout = r.layout;
-            c.taskbar.showMiniGraph = r.miniGraph;
+            c.taskbar.surfaceStyle = r.surf;
+            c.taskbar.colorMode = r.col;
+            c.taskbar.graphStyle = r.graph;
+            c.taskbar.showMiniGraph = (r.graph == TaskbarGraphStyle::MiniBars || r.graph == TaskbarGraphStyle::SparklineLine || r.graph == TaskbarGraphStyle::SparklineArea);
             auto th = te.FindById(r.themeId).value_or(GetBuiltinThemes().front());
-            rt->SetTransform(D2D1::Matrix3x2F::Translation(18.0f, r.y));
+            rt->SetTransform(D2D1::Matrix3x2F::Translation(26.0f, r.y));
             TaskbarRenderer::Render(rt.Get(), 880.0f, 44.0f, *snapMut, c, th, nullptr, true);
         }
         rt->SetTransform(D2D1::Matrix3x2F::Identity());
@@ -572,6 +593,55 @@ int main(int argc, char** argv) {
         lowCfg.monitoring.lowEndMode = true;
         AppConfig lowLoaded = AppConfig::FromJson(lowCfg.ToJson());
         Check(lowLoaded.monitoring.lowEndMode, "AppConfig persists monitoring.lowEndMode flag");
+    }
+
+    // 13. Taskbar Blend/Color/Graph Modes, Collapsible Sidebar Persistence & iGPU Power De-duplication
+    {
+        AppConfig tbCfg = AppConfig::MakeDefault();
+        tbCfg.general.sidebarCollapsed = true;
+        tbCfg.taskbar.surfaceStyle = TaskbarSurfaceStyle::FrostedPill;
+        tbCfg.taskbar.colorMode = TaskbarColorMode::ThresholdHeatmap;
+        tbCfg.taskbar.graphStyle = TaskbarGraphStyle::MiniBars;
+        AppConfig tbLoaded = AppConfig::FromJson(tbCfg.ToJson());
+        Check(tbLoaded.general.sidebarCollapsed, "GeneralConfig persists sidebarCollapsed flag");
+        Check(tbLoaded.taskbar.surfaceStyle == TaskbarSurfaceStyle::FrostedPill &&
+              tbLoaded.taskbar.colorMode == TaskbarColorMode::ThresholdHeatmap &&
+              tbLoaded.taskbar.graphStyle == TaskbarGraphStyle::MiniBars,
+              "TaskbarConfig persists surfaceStyle, colorMode, and graphStyle");
+
+        SystemSnapshot mSnap;
+        mSnap.cpu.utilizationPct = 42.0;
+        mSnap.memory.utilizationPct = 60.0;
+        mSnap.memory.usedBytes = 8ULL * 1024 * 1024 * 1024;
+        mSnap.power.totalSystemWatts = 22.0;
+
+        tbCfg.taskbar.layout = TaskbarLayoutType::Standard;
+        tbCfg.taskbar.showMiniGraph = false;
+        tbCfg.taskbar.graphStyle = TaskbarGraphStyle::None;
+        float wNone = TaskbarRenderer::Measure(40.0f, mSnap, tbCfg).widthDip;
+
+        tbCfg.taskbar.graphStyle = TaskbarGraphStyle::InlineMeter;
+        float wInline = TaskbarRenderer::Measure(40.0f, mSnap, tbCfg).widthDip;
+
+        tbCfg.taskbar.graphStyle = TaskbarGraphStyle::BackdropGraph;
+        float wBackdrop = TaskbarRenderer::Measure(40.0f, mSnap, tbCfg).widthDip;
+
+        tbCfg.taskbar.graphStyle = TaskbarGraphStyle::MiniBars;
+        float wBars = TaskbarRenderer::Measure(40.0f, mSnap, tbCfg).widthDip;
+
+        Check(std::abs(wInline - wNone) < 0.5f && std::abs(wBackdrop - wNone) < 0.5f && wBars > wNone + 30.0f,
+              "InlineMeter and BackdropGraph add 0px horizontal overhead while MiniBars expands cleanly");
+
+        // iGPU RAPL PP1 total power de-duplication (does not double-count cpuPackageWatts)
+        PowerSnapshot igpuSnap;
+        igpuSnap.cpuPackageWatts = 14.0;
+        igpuSnap.igpuWatts = 3.2;
+        igpuSnap.gpuWatts = 3.2;
+        igpuSnap.gpuPowerIsIgpuRapl = true;
+        PowerMonitor::ComputeTotalSystemPower(igpuSnap);
+        Check(igpuSnap.totalSystemWatts.has_value() && std::abs(*igpuSnap.totalSystemWatts - 14.0) < 1e-6 &&
+              igpuSnap.totalSourceLabel.find(L"incl. iGPU") != std::wstring::npos,
+              "ComputeTotalSystemPower avoids double-counting iGPU RAPL PP1 already inside CPU Package");
     }
 
     std::cout << "=== Result: " << g_passed << " passed, " << g_failed << " failed ===\n";

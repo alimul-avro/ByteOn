@@ -111,7 +111,7 @@ void PowerMonitor::ComputeTotalSystemPower(PowerSnapshot& snap) {
         if (!parts.empty()) parts += L" + ";
         parts += L"DRAM";
     }
-    if (snap.gpuWatts) {
+    if (snap.gpuWatts && !snap.gpuPowerIsIgpuRapl) {
         sum += *snap.gpuWatts;
         hasAny = true;
         if (!parts.empty()) parts += L" + ";
@@ -120,8 +120,10 @@ void PowerMonitor::ComputeTotalSystemPower(PowerSnapshot& snap) {
 
     if (hasAny) {
         snap.totalSystemWatts = sum;
-        if (snap.gpuWatts) {
+        if (snap.gpuWatts && !snap.gpuPowerIsIgpuRapl) {
             snap.totalSourceLabel = L"Measured (" + parts + L")";
+        } else if (snap.gpuPowerIsIgpuRapl) {
+            snap.totalSourceLabel = L"Measured (" + parts + L" incl. iGPU)";
         } else {
             snap.totalSourceLabel = L"Measured (" + parts + L"; GPU sensor N/A)";
         }
@@ -196,14 +198,32 @@ void PowerMonitor::Sample(
         }
     }
 
-    // 2. GPU Power (NVML when exposed by hardware)
+    // 2. GPU Power (NVML / NVAPI when exposed by hardware, or Intel iGPU RAPL PP1 fallback)
     for (const auto& gpu : gpuSnap.adapters) {
         if (gpu.powerWatts) {
             out.gpuWatts = out.gpuWatts.value_or(0.0) + *gpu.powerWatts;
-            out.rails.push_back({L"GPU: " + gpu.name, *gpu.powerWatts, L"NVIDIA NVML"});
+            std::wstring src = gpu.powerSource.empty() ? L"NVIDIA NVML" : gpu.powerSource;
+            if (out.gpuPowerSource.empty()) out.gpuPowerSource = src;
+            out.rails.push_back({L"GPU: " + gpu.name, *gpu.powerWatts, src});
+        } else if (out.gpuPowerSource.empty() && !gpu.powerSource.empty()) {
+            out.gpuPowerSource = gpu.powerSource;
         }
         if (gpu.powerLimitWatts && (!out.gpuPowerLimitWatts || *gpu.powerLimitWatts > *out.gpuPowerLimitWatts)) {
             out.gpuPowerLimitWatts = *gpu.powerLimitWatts;
+        }
+    }
+
+    if (!out.gpuWatts && out.igpuWatts && *out.igpuWatts > 0.001) {
+        const auto* priGpu = gpuSnap.Primary();
+        bool primaryIsIntegrated = false;
+        if (priGpu) {
+            std::wstring gLow = ToLowerW(priGpu->name);
+            primaryIsIntegrated = (gLow.find(L"intel") != std::wstring::npos || priGpu->dedicatedTotalBytes <= 512ULL * 1024 * 1024);
+        }
+        if (primaryIsIntegrated) {
+            out.gpuWatts = *out.igpuWatts;
+            out.gpuPowerIsIgpuRapl = true;
+            out.gpuPowerSource = L"Windows Energy Meter (iGPU RAPL)";
         }
     }
 

@@ -65,6 +65,7 @@ struct DashboardState {
     std::wstring selectedProcessGroupKey;
     std::unordered_set<std::wstring> expandedProcessGroups;
     uint32_t selectedProcessPid = 0;
+    bool previewLightTaskbar = false;
 
     AppConfig* config = nullptr;
     ThemeEngine* themeEngine = nullptr;

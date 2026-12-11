@@ -247,6 +247,38 @@ DWRITE_TEXT_ALIGNMENT ToDWriteAlign(NumberAlignment a) {
     }
 }
 
+ColorRGBA EnsureReadableOnTaskbar(ColorRGBA c, bool isLightBackdrop) {
+    const float luma = (0.299f * c.r + 0.587f * c.g + 0.114f * c.b) / 255.0f;
+    if (isLightBackdrop && luma > 0.54f) {
+        return ColorRGBA(
+            static_cast<uint8_t>(std::clamp(c.r * 0.58f, 0.0f, 255.0f)),
+            static_cast<uint8_t>(std::clamp(c.g * 0.58f, 0.0f, 255.0f)),
+            static_cast<uint8_t>(std::clamp(c.b * 0.58f, 0.0f, 255.0f)),
+            c.a);
+    }
+    if (!isLightBackdrop && luma < 0.44f) {
+        return ColorRGBA(
+            static_cast<uint8_t>(std::clamp(c.r + (255.0f - c.r) * 0.42f, 0.0f, 255.0f)),
+            static_cast<uint8_t>(std::clamp(c.g + (255.0f - c.g) * 0.42f, 0.0f, 255.0f)),
+            static_cast<uint8_t>(std::clamp(c.b + (255.0f - c.b) * 0.42f, 0.0f, 255.0f)),
+            c.a);
+    }
+    return c;
+}
+
+TaskbarGraphStyle ResolveEffectiveGraphStyle(TaskbarLayoutType layout, const TaskbarConfig& tb) {
+    if (layout == TaskbarLayoutType::IconOnly || layout == TaskbarLayoutType::Minimal) {
+        return TaskbarGraphStyle::None;
+    }
+    if (layout == TaskbarLayoutType::IconValueGraph && tb.graphStyle == TaskbarGraphStyle::None) {
+        return TaskbarGraphStyle::SparklineArea;
+    }
+    if (tb.graphStyle != TaskbarGraphStyle::None) {
+        return tb.graphStyle;
+    }
+    return tb.showMiniGraph ? TaskbarGraphStyle::SparklineArea : TaskbarGraphStyle::None;
+}
+
 } // namespace
 
 std::vector<TaskbarModuleConfig> TaskbarRenderer::ActiveModules(
@@ -298,16 +330,17 @@ TaskbarLayoutMetrics TaskbarRenderer::Render(
                              layout == TaskbarLayoutType::Minimal) ? false
                           : (layout == TaskbarLayoutType::TextOnly) ? true
                           : tb.showLabels;
-    const bool showGraph = (layout == TaskbarLayoutType::IconValueGraph) ? true
-                         : (layout == TaskbarLayoutType::IconOnly || layout == TaskbarLayoutType::Minimal) ? false
-                         : tb.showMiniGraph;
+    const TaskbarGraphStyle effGraph = ResolveEffectiveGraphStyle(layout, tb);
+    const bool showSideGraph = (effGraph == TaskbarGraphStyle::SparklineArea ||
+                                effGraph == TaskbarGraphStyle::SparklineLine ||
+                                effGraph == TaskbarGraphStyle::MiniBars);
 
     const float padX = static_cast<float>(tb.paddingPx);
     const float modGap = static_cast<float>(tb.spacingPx);
     const float sepExtra = (tb.separator == TaskbarSeparatorStyle::Pipe || tb.separator == TaskbarSeparatorStyle::Dot)
                          ? 10.0f : 0.0f;
     const float iconSize = std::clamp(metrics.heightDip * 0.42f, 13.0f, 18.0f);
-    const float graphW = showGraph ? static_cast<float>(cfg.graphs.taskbarGraphWidth) : 0.0f;
+    const float graphW = showSideGraph ? static_cast<float>(cfg.graphs.taskbarGraphWidth) : 0.0f;
 
     struct ComputedModule {
         TaskbarModuleConfig cfg;
@@ -358,7 +391,7 @@ TaskbarLayoutMetrics TaskbarRenderer::Render(
                 if (showLabels && cm.labelW > 0.0f) innerW += cm.labelW + 5.0f;
                 innerW += cm.textW + 4.0f;
             }
-            if (showGraph) innerW += graphW + 6.0f;
+            if (showSideGraph) innerW += graphW + 6.0f;
 
             cm.w = (mod.customWidthPx > 0) ? static_cast<float>(mod.customWidthPx) : std::ceil(innerW);
         }
@@ -383,21 +416,37 @@ TaskbarLayoutMetrics TaskbarRenderer::Render(
         }
     }
 
-    // Draw outer taskbar panel background when requested
+    // Draw outer taskbar panel background / blend mode
     Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> br;
     if (rt) {
         rt->CreateSolidColorBrush(ToD2D(theme.palette.background), &br);
         if (drawBackgroundPanel && br) {
             D2D1_RECT_F outer = D2D1::RectF(0.5f, 1.5f, metrics.widthDip - 0.5f, metrics.heightDip - 1.5f);
             float rad = std::min(theme.style.cornerRadius, (metrics.heightDip - 4.0f) * 0.5f);
-            br->SetColor(ToD2D(theme.palette.background.WithOpacity(theme.style.backgroundOpacity)));
-            rt->FillRoundedRectangle(D2D1::RoundedRect(outer, rad, rad), br.Get());
-            if (theme.style.borderThickness > 0.0f) {
-                br->SetColor(ToD2D(theme.palette.border.WithOpacity(0.75f)));
-                rt->DrawRoundedRectangle(D2D1::RoundedRect(outer, rad, rad), br.Get(), theme.style.borderThickness);
+            if (tb.surfaceStyle == TaskbarSurfaceStyle::SeamlessBlend || tb.surfaceStyle == TaskbarSurfaceStyle::AccentBar) {
+                // Alpha = 1/255 keeps layered window 100% hit-testable while visually blending onto Windows taskbar
+                br->SetColor(D2D1::ColorF(0.0f, 0.0f, 0.0f, 1.0f / 255.0f));
+                rt->FillRectangle(D2D1::RectF(0.0f, 0.0f, metrics.widthDip, metrics.heightDip), br.Get());
+            } else if (tb.surfaceStyle == TaskbarSurfaceStyle::FrostedPill) {
+                const float glassAlpha = theme.style.isDark ? 0.68f : 0.74f;
+                br->SetColor(ToD2D(theme.palette.surface.WithOpacity(glassAlpha)));
+                rt->FillRoundedRectangle(D2D1::RoundedRect(outer, rad, rad), br.Get());
+                br->SetColor(ToD2D(theme.palette.border.WithOpacity(0.45f)));
+                rt->DrawRoundedRectangle(D2D1::RoundedRect(outer, rad, rad), br.Get(), 1.0f);
+            } else {
+                br->SetColor(ToD2D(theme.palette.background.WithOpacity(theme.style.backgroundOpacity)));
+                rt->FillRoundedRectangle(D2D1::RoundedRect(outer, rad, rad), br.Get());
+                if (theme.style.borderThickness > 0.0f) {
+                    br->SetColor(ToD2D(theme.palette.border.WithOpacity(0.75f)));
+                    rt->DrawRoundedRectangle(D2D1::RoundedRect(outer, rad, rad), br.Get(), theme.style.borderThickness);
+                }
             }
         }
     }
+
+    const bool lightBackdrop = !theme.style.isDark;
+    const ColorRGBA adaptiveFg = lightBackdrop ? ColorRGBA(18, 24, 38, 255) : ColorRGBA(244, 248, 255, 255);
+    const ColorRGBA adaptiveLbl = lightBackdrop ? ColorRGBA(58, 70, 90, 235) : ColorRGBA(186, 198, 218, 235);
 
     float curX = startX;
     const float modTop = 3.0f;
@@ -418,9 +467,31 @@ TaskbarLayoutMetrics TaskbarRenderer::Render(
             }
 
             const float itemOpacity = hoverEngine ? hoverEngine->ModulateItemOpacity(hovEff, hovProg) : 1.0f;
+            ColorRGBA readableMetric = EnsureReadableOnTaskbar(cm.content.metricColor, lightBackdrop);
             ColorRGBA textCol = theme.palette.foreground;
             ColorRGBA labelCol = theme.palette.secondaryText;
-            ColorRGBA iconCol = cm.content.metricColor;
+            ColorRGBA iconCol = readableMetric;
+            ColorRGBA netUpCol = EnsureReadableOnTaskbar(theme.palette.netUpGraph, lightBackdrop);
+
+            if (tb.colorMode == TaskbarColorMode::MetricColored) {
+                textCol = readableMetric;
+                labelCol = adaptiveLbl;
+                iconCol = readableMetric;
+            } else if (tb.colorMode == TaskbarColorMode::AdaptiveTaskbar) {
+                textCol = adaptiveFg;
+                labelCol = adaptiveLbl;
+                iconCol = adaptiveFg;
+                netUpCol = adaptiveFg;
+            } else if (tb.colorMode == TaskbarColorMode::ThresholdHeatmap) {
+                ColorRGBA heat = (cm.content.progress01 < 0.50f) ? theme.palette.statusGood
+                    : (cm.content.progress01 < 0.80f ? theme.palette.statusWarn : theme.palette.statusCritical);
+                heat = EnsureReadableOnTaskbar(heat, lightBackdrop);
+                textCol = heat;
+                labelCol = adaptiveLbl;
+                iconCol = heat;
+                netUpCol = heat;
+            }
+
             if (hoverEngine && hovProg > 0.01f) {
                 textCol = hoverEngine->ModulateTextColor(textCol, hovEff, hovProg, theme, cfg.hover);
                 iconCol = hoverEngine->ModulateIconColor(iconCol, hovEff, hovProg, theme, cfg.hover);
@@ -428,6 +499,23 @@ TaskbarLayoutMetrics TaskbarRenderer::Render(
             textCol = textCol.WithOpacity(itemOpacity);
             labelCol = labelCol.WithOpacity(itemOpacity);
             iconCol = iconCol.WithOpacity(itemOpacity);
+            netUpCol = netUpCol.WithOpacity(itemOpacity);
+
+            // Backdrop area fill graph variation (0px extra horizontal width)
+            if (effGraph == TaskbarGraphStyle::BackdropGraph && !cm.content.history.empty()) {
+                D2D1_RECT_F bgRc = D2D1::RectF(modRect.left + 2.0f, modRect.top + 3.0f, modRect.right - 2.0f, modRect.bottom - 2.0f);
+                GraphRenderConfig bgCfg = cfg.graphs;
+                bgCfg.style = GraphVisualStyle::Area;
+                bgCfg.showGrid = false;
+                bgCfg.fillOpacity = 0.24f;
+                bgCfg.lineThickness = 1.1f;
+                bgCfg.bgOpacity = 0.0f;
+                if (cfg.monitoring.lowEndMode) {
+                    bgCfg.smoothCurves = false;
+                    bgCfg.gradientFill = false;
+                }
+                GraphRenderer::Draw(rt, bgRc, {{cm.content.history, iconCol}}, 0.0f, cm.content.historyMax, bgCfg, theme, true);
+            }
 
             float ix = modRect.left + 5.0f;
 
@@ -456,7 +544,7 @@ TaskbarLayoutMetrics TaskbarRenderer::Render(
                     ix += iconSize + 5.0f;
                 }
 
-                const float textAreaW = std::max(10.0f, cm.w - (ix - modRect.left) - 5.0f - (showGraph ? (graphW + 6.0f) : 0.0f));
+                const float textAreaW = std::max(10.0f, cm.w - (ix - modRect.left) - 5.0f - (showSideGraph ? (graphW + 6.0f) : 0.0f));
                 if (cm.twoLine) {
                     const float rowH = modH * 0.5f;
                     const float pt = cm.font.sizePt * cm.font.textScale * 0.84f;
@@ -470,7 +558,7 @@ TaskbarLayoutMetrics TaskbarRenderer::Render(
                         if (auto tl2 = TypographyEngine::Instance().CreateLayout(
                                 cm.content.line2, cm.font, textAreaW, rowH,
                                 ToDWriteAlign(cm.font.numberAlign), DWRITE_PARAGRAPH_ALIGNMENT_CENTER, pt * 0.92f, cm.font.weight)) {
-                            br->SetColor(ToD2D(cm.cfg.kind == MetricKind::Network ? theme.palette.netUpGraph.WithOpacity(itemOpacity) : labelCol));
+                            br->SetColor(ToD2D(cm.cfg.kind == MetricKind::Network ? netUpCol : labelCol));
                             rt->DrawTextLayout(D2D1::Point2F(ix, modRect.top + rowH), tl2.Get(), br.Get());
                         }
                     } else {
@@ -512,17 +600,66 @@ TaskbarLayoutMetrics TaskbarRenderer::Render(
                     }
                 }
 
-                if (showGraph) {
+                if (showSideGraph) {
                     float gx = modRect.right - 5.0f - graphW;
                     D2D1_RECT_F gRect = D2D1::RectF(gx, modRect.top + 3.0f, gx + graphW, modRect.bottom - 3.0f);
-                    GraphRenderConfig miniCfg = cfg.graphs;
-                    miniCfg.style = GraphVisualStyle::Mini;
-                    miniCfg.showGrid = false;
-                    if (cfg.monitoring.lowEndMode) {
-                        miniCfg.smoothCurves = false;
-                        miniCfg.gradientFill = false;
+                    if (effGraph == TaskbarGraphStyle::MiniBars) {
+                        // Draw 8 rounded vertical equalizer bars from most recent history samples
+                        const size_t barCount = 8;
+                        const float gapPx = 1.5f;
+                        const float innerPad = 2.0f;
+                        const float availW = std::max(8.0f, (gRect.right - gRect.left) - innerPad * 2.0f);
+                        const float barW = std::max(2.0f, (availW - gapPx * (barCount - 1)) / static_cast<float>(barCount));
+                        const float maxBarH = std::max(4.0f, (gRect.bottom - gRect.top) - 4.0f);
+                        const float hMax = std::max(0.01f, cm.content.historyMax);
+                        const size_t nHist = cm.content.history.size();
+                        for (size_t bi = 0; bi < barCount; ++bi) {
+                            float valNorm = 0.05f;
+                            if (nHist > 0) {
+                                size_t histIdx = (nHist >= barCount) ? (nHist - barCount + bi)
+                                                                     : (bi * nHist / barCount);
+                                valNorm = std::clamp(cm.content.history[histIdx] / hMax, 0.0f, 1.0f);
+                            }
+                            const float bx = gRect.left + innerPad + static_cast<float>(bi) * (barW + gapPx);
+                            br->SetColor(ToD2D(theme.palette.border.WithOpacity(0.24f)));
+                            rt->FillRoundedRectangle(D2D1::RoundedRect(
+                                D2D1::RectF(bx, gRect.top + 2.0f, bx + barW, gRect.bottom - 2.0f), 1.0f, 1.0f), br.Get());
+                            const float bh = std::max(2.0f, maxBarH * valNorm);
+                            br->SetColor(ToD2D(iconCol));
+                            rt->FillRoundedRectangle(D2D1::RoundedRect(
+                                D2D1::RectF(bx, (gRect.bottom - 2.0f) - bh, bx + barW, gRect.bottom - 2.0f), 1.0f, 1.0f), br.Get());
+                        }
+                    } else {
+                        GraphRenderConfig miniCfg = cfg.graphs;
+                        miniCfg.style = (effGraph == TaskbarGraphStyle::SparklineLine)
+                            ? GraphVisualStyle::Line : GraphVisualStyle::Mini;
+                        miniCfg.showGrid = false;
+                        if (effGraph == TaskbarGraphStyle::SparklineLine) {
+                            miniCfg.fillOpacity = 0.0f;
+                        }
+                        if (cfg.monitoring.lowEndMode) {
+                            miniCfg.smoothCurves = false;
+                            miniCfg.gradientFill = false;
+                        }
+                        GraphRenderer::Draw(rt, gRect, {{cm.content.history, iconCol}}, 0.0f, cm.content.historyMax, miniCfg, theme, true);
                     }
-                    GraphRenderer::Draw(rt, gRect, {{cm.content.history, cm.content.metricColor}}, 0.0f, cm.content.historyMax, miniCfg, theme, true);
+                }
+
+                // Inline meter (0px extra width) or AccentBar surface underline
+                if (effGraph == TaskbarGraphStyle::InlineMeter) {
+                    D2D1_RECT_F trk = D2D1::RectF(modRect.left + 5.0f, modRect.bottom - 3.0f, modRect.right - 5.0f, modRect.bottom - 0.6f);
+                    br->SetColor(ToD2D(theme.palette.border.WithOpacity(0.32f)));
+                    rt->FillRoundedRectangle(D2D1::RoundedRect(trk, 1.2f, 1.2f), br.Get());
+                    float fw = (trk.right - trk.left) * cm.content.progress01;
+                    if (fw > 1.5f) {
+                        br->SetColor(ToD2D(iconCol.WithOpacity(0.92f)));
+                        rt->FillRoundedRectangle(D2D1::RoundedRect(
+                            D2D1::RectF(trk.left, trk.top, trk.left + fw, trk.bottom), 1.2f, 1.2f), br.Get());
+                    }
+                } else if (tb.surfaceStyle == TaskbarSurfaceStyle::AccentBar) {
+                    D2D1_RECT_F acc = D2D1::RectF(modRect.left + 6.0f, modRect.bottom - 2.2f, modRect.right - 6.0f, modRect.bottom - 0.4f);
+                    br->SetColor(ToD2D(iconCol.WithOpacity(0.88f)));
+                    rt->FillRoundedRectangle(D2D1::RoundedRect(acc, 1.0f, 1.0f), br.Get());
                 }
             }
         }

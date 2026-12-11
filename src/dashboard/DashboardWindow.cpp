@@ -4,6 +4,7 @@
 #include "../graphics/D2DContext.h"
 #include "../graphics/ProcessIconCache.h"
 #include "../graphics/VectorIcons.h"
+#include "../typography/TypographyEngine.h"
 
 #include <windowsx.h>
 #include <algorithm>
@@ -20,15 +21,15 @@ struct NavItemDef {
 };
 
 constexpr NavItemDef kNavItems[] = {
+    {DashboardPage::Processes, NavIconKind::Processes, L"Processes"},
     {DashboardPage::Overview,  NavIconKind::Overview,  L"Overview"},
+    {DashboardPage::Power,     NavIconKind::Power,     L"Power"},
     {DashboardPage::Cpu,       NavIconKind::Cpu,       L"CPU"},
     {DashboardPage::Memory,    NavIconKind::Memory,    L"Memory"},
     {DashboardPage::Gpu,       NavIconKind::Gpu,       L"GPU"},
     {DashboardPage::Network,   NavIconKind::Network,   L"Network"},
     {DashboardPage::Storage,   NavIconKind::Storage,   L"Storage"},
     {DashboardPage::Battery,   NavIconKind::Battery,   L"Battery"},
-    {DashboardPage::Processes, NavIconKind::Processes, L"Processes"},
-    {DashboardPage::Power,     NavIconKind::Power,     L"Power"},
     {DashboardPage::Taskbar,   NavIconKind::Taskbar,   L"Taskbar"},
     {DashboardPage::Floating,  NavIconKind::Floating,  L"Floating Monitor"},
     {DashboardPage::Themes,    NavIconKind::Themes,    L"Themes"},
@@ -178,27 +179,35 @@ void DashboardWindow::Render() {
     Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> br;
     rt_->CreateSolidColorBrush(ToD2D(th.palette.surface), &br);
 
-    // 1. LEFT NAVIGATION SIDEBAR
-    const float sidebarW = 212.0f;
+    // 1. LEFT NAVIGATION SIDEBAR (Expandable / Collapsible)
+    const bool sidebarCollapsed = state_.config && state_.config->general.sidebarCollapsed;
+    const float sidebarW = sidebarCollapsed ? 64.0f : 212.0f;
     rt_->FillRectangle(D2D1::RectF(0, 0, sidebarW, viewH), br.Get());
     br->SetColor(ToD2D(th.palette.border.WithOpacity(0.6f)));
     rt_->DrawLine(D2D1::Point2F(sidebarW, 0), D2D1::Point2F(sidebarW, viewH), br.Get(), 1.0f);
 
     // Brand Header in Sidebar
-    VectorIcons::DrawByteOnMark(rt_.Get(), D2D1::RectF(16, 16, 52, 52), true, true);
-    UiToolkit::DrawLabel(rt_.Get(), L"ByteOn", D2D1::RectF(62, 16, sidebarW - 12, 38),
-        th.palette.foreground, ds, 13.5f, 700);
-    UiToolkit::DrawLabel(rt_.Get(), L"Every Byte. Every Detail.", D2D1::RectF(62, 36, sidebarW - 12, 54),
-        th.palette.accent, ds, 7.6f, 600);
+    if (sidebarCollapsed) {
+        VectorIcons::DrawByteOnMark(rt_.Get(), D2D1::RectF(16, 12, 48, 44), true, true);
+    } else {
+        VectorIcons::DrawByteOnMark(rt_.Get(), D2D1::RectF(16, 16, 52, 52), true, true);
+        UiToolkit::DrawLabel(rt_.Get(), L"ByteOn", D2D1::RectF(62, 16, sidebarW - 12, 38),
+            th.palette.foreground, ds, 13.5f, 700);
+        UiToolkit::DrawLabel(rt_.Get(), L"Every Byte. Every Detail.", D2D1::RectF(62, 36, sidebarW - 12, 54),
+            th.palette.accent, ds, 7.6f, 600);
+    }
 
     float ny = 64.0f;
+    D2D1_RECT_F collapsedTipRc{};
+    const wchar_t* collapsedTipTxt = nullptr;
     for (const auto& item : kNavItems) {
         if (item.page == DashboardPage::Taskbar || item.page == DashboardPage::About) {
             br->SetColor(ToD2D(th.palette.border.WithOpacity(0.4f)));
-            rt_->DrawLine(D2D1::Point2F(16, ny + 2), D2D1::Point2F(sidebarW - 16, ny + 2), br.Get(), 0.75f);
+            rt_->DrawLine(D2D1::Point2F(sidebarCollapsed ? 12.0f : 16.0f, ny + 2),
+                D2D1::Point2F(sidebarW - (sidebarCollapsed ? 12.0f : 16.0f), ny + 2), br.Get(), 0.75f);
             ny += 8.0f;
         }
-        D2D1_RECT_F itemRc = D2D1::RectF(10, ny, sidebarW - 10, ny + 30.0f);
+        D2D1_RECT_F itemRc = D2D1::RectF(sidebarCollapsed ? 8.0f : 10.0f, ny, sidebarW - (sidebarCollapsed ? 8.0f : 10.0f), ny + 30.0f);
         const bool active = (state_.activePage == item.page);
         const bool hov = !input_.consumed && input_.mouseX >= itemRc.left && input_.mouseX <= itemRc.right &&
                            input_.mouseY >= itemRc.top && input_.mouseY <= itemRc.bottom;
@@ -209,14 +218,25 @@ void DashboardWindow::Render() {
         if (active) {
             br->SetColor(ToD2D(th.palette.accent));
             rt_->FillRoundedRectangle(D2D1::RoundedRect(
-                D2D1::RectF(itemRc.left + 2, itemRc.top + 6, itemRc.left + 5.5f, itemRc.bottom - 6), 2.0f, 2.0f), br.Get());
+                D2D1::RectF(itemRc.left + 2, itemRc.top + 6, itemRc.left + 5.0f, itemRc.bottom - 6), 2.0f, 2.0f), br.Get());
         }
-        VectorIcons::DrawNavIcon(rt_.Get(), item.icon,
-            D2D1::RectF(itemRc.left + 14, itemRc.top + 7, itemRc.left + 30, itemRc.top + 23),
-            active ? th.palette.accent : th.palette.secondaryText);
-        UiToolkit::DrawLabel(rt_.Get(), item.label,
-            D2D1::RectF(itemRc.left + 38, itemRc.top, itemRc.right - 8, itemRc.bottom),
-            active ? th.palette.foreground : th.palette.secondaryText, ds, 9.4f, active ? 600 : 500);
+        if (sidebarCollapsed) {
+            const float iconX = itemRc.left + ((itemRc.right - itemRc.left) - 16.0f) * 0.5f;
+            VectorIcons::DrawNavIcon(rt_.Get(), item.icon,
+                D2D1::RectF(iconX, itemRc.top + 7, iconX + 16.0f, itemRc.top + 23),
+                active ? th.palette.accent : th.palette.secondaryText);
+            if (hov) {
+                collapsedTipRc = itemRc;
+                collapsedTipTxt = item.label;
+            }
+        } else {
+            VectorIcons::DrawNavIcon(rt_.Get(), item.icon,
+                D2D1::RectF(itemRc.left + 14, itemRc.top + 7, itemRc.left + 30, itemRc.top + 23),
+                active ? th.palette.accent : th.palette.secondaryText);
+            UiToolkit::DrawLabel(rt_.Get(), item.label,
+                D2D1::RectF(itemRc.left + 38, itemRc.top, itemRc.right - 8, itemRc.bottom),
+                active ? th.palette.foreground : th.palette.secondaryText, ds, 9.4f, active ? 600 : 500);
+        }
 
         if (hov && input_.mouseJustReleased) {
             state_.activePage = item.page;
@@ -234,10 +254,16 @@ void DashboardWindow::Render() {
     br->SetColor(ToD2D(th.palette.border.WithOpacity(0.55f)));
     rt_->DrawLine(D2D1::Point2F(sidebarW + 1, headerH), D2D1::Point2F(viewW, headerH), br.Get(), 1.0f);
 
+    if (UiToolkit::DrawButton(rt_.Get(), D2D1::RectF(sidebarW + 12, 11, sidebarW + 44, 41),
+            sidebarCollapsed ? L"»" : L"«", th, state_.config->typography, input_, false, false, false, 11.0f)) {
+        state_.config->general.sidebarCollapsed = !state_.config->general.sidebarCollapsed;
+        if (state_.onConfigChanged) state_.onConfigChanged();
+    }
+
     std::wstring badge = L"Profile: " + Utf8ToWide(state_.config->activeProfileId) +
         L"   •   Theme: " + Utf8ToWide(th.name);
     if (!state_.statusBanner.empty()) badge = state_.statusBanner;
-    UiToolkit::DrawLabel(rt_.Get(), badge, D2D1::RectF(sidebarW + 20, 8, viewW - 260, headerH - 8),
+    UiToolkit::DrawLabel(rt_.Get(), badge, D2D1::RectF(sidebarW + 54, 8, viewW - 260, headerH - 8),
         state_.statusBanner.empty() ? th.palette.secondaryText : th.palette.statusGood, ds, 9.2f, 500);
 
     if (UiToolkit::DrawButton(rt_.Get(), D2D1::RectF(viewW - 246, 11, viewW - 134, 41),
@@ -276,7 +302,16 @@ void DashboardWindow::Render() {
             D2D1::RectF(viewW - 8.0f, thumbY, viewW - 3.0f, thumbY + thumbH), 2.5f, 2.5f), br.Get());
     }
 
-    // 4. TOP-MOST POPUP OVERLAY (Dropdowns)
+    // 4. TOP-MOST POPUP OVERLAY (Collapsed Sidebar Tooltip & Dropdowns)
+    if (sidebarCollapsed && collapsedTipTxt) {
+        const float tipW = std::max(72.0f, TypographyEngine::Instance().MeasureText(collapsedTipTxt, ds, 9.2f, 600).width + 22.0f);
+        D2D1_RECT_F tipRc = D2D1::RectF(sidebarW + 8.0f, collapsedTipRc.top + 2.0f, sidebarW + 8.0f + tipW, collapsedTipRc.bottom - 2.0f);
+        br->SetColor(ToD2D(th.palette.surface));
+        rt_->FillRoundedRectangle(D2D1::RoundedRect(tipRc, 6.0f, 6.0f), br.Get());
+        br->SetColor(ToD2D(th.palette.border));
+        rt_->DrawRoundedRectangle(D2D1::RoundedRect(tipRc, 6.0f, 6.0f), br.Get(), 1.0f);
+        UiToolkit::DrawLabel(rt_.Get(), collapsedTipTxt, tipRc, th.palette.foreground, ds, 9.2f, 600, DWRITE_TEXT_ALIGNMENT_CENTER);
+    }
     UiToolkit::DrawOpenDropdownPopup(rt_.Get(), viewW, viewH, dropdownPopup_, th, state_.config->typography, input_);
 
     HRESULT hr = rt_->EndDraw();

@@ -1,4 +1,5 @@
 #include "GpuMonitor.h"
+#include "../core/WinUtils.h"
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -37,6 +38,40 @@ using nvmlDeviceGetMemoryInfoFn = nvmlReturn_t(*)(nvmlDevice_t, nvmlMemory_t*);
 using nvmlDeviceGetPowerUsageFn = nvmlReturn_t(*)(nvmlDevice_t, unsigned int*);
 using nvmlDeviceGetPowerLimitFn = nvmlReturn_t(*)(nvmlDevice_t, unsigned int*);
 
+union nvmlValue_t {
+    double dVal;
+    unsigned int uiVal;
+    unsigned long ulVal;
+    unsigned long long ullVal;
+    signed long long sllVal;
+};
+struct nvmlFieldValue_t {
+    unsigned int fieldId;
+    unsigned int scopeId;
+    long long timestamp;
+    nvmlReturn_t nvmlReturn;
+    int valueType;
+    nvmlValue_t value;
+};
+using nvmlDeviceGetFieldValuesFn = nvmlReturn_t(*)(nvmlDevice_t, int, nvmlFieldValue_t*);
+
+using nvapiQueryInterfaceFn = void*(*)(unsigned int);
+using nvapiInitFn = int(*)();
+using nvapiEnumPhysicalGpusFn = int(*)(void**, unsigned int*);
+using nvapiClientPowerTopologyGetStatusFn = int(*)(void*, void*);
+
+struct NvPowerTopologyEntry {
+    unsigned int domain;
+    unsigned int flags;
+    unsigned int power; // millipercent of TDP limit
+    unsigned int reserved;
+};
+struct NvPowerTopologyStatusV1 {
+    unsigned int version;
+    unsigned int count;
+    NvPowerTopologyEntry entries[4];
+};
+
 std::wstring ToLowerW(std::wstring s) {
     for (auto& c : s) c = static_cast<wchar_t>(towlower(c));
     return s;
@@ -63,6 +98,14 @@ struct GpuMonitor::Impl {
     nvmlDeviceGetMemoryInfoFn pGetMem = nullptr;
     nvmlDeviceGetPowerUsageFn pGetPower = nullptr;
     nvmlDeviceGetPowerLimitFn pGetPowerLimit = nullptr;
+    nvmlDeviceGetPowerLimitFn pGetDefaultPowerLimit = nullptr;
+    nvmlDeviceGetFieldValuesFn pGetFieldValues = nullptr;
+
+    HMODULE nvapiDll = nullptr;
+    bool nvapiAttempted = false;
+    bool nvapiReady = false;
+    nvapiEnumPhysicalGpusFn pNvEnum = nullptr;
+    nvapiClientPowerTopologyGetStatusFn pNvPowerTopo = nullptr;
 
     void InitPdh() {
         ClosePdh();
@@ -99,26 +142,50 @@ struct GpuMonitor::Impl {
                 nvmlDll = LoadLibraryW(p.c_str());
             }
         }
-        if (!nvmlDll) return;
+        if (!nvmlDll) {
+            wchar_t progFiles[MAX_PATH]{};
+            if (GetEnvironmentVariableW(L"ProgramFiles", progFiles, MAX_PATH)) {
+                std::wstring p = std::wstring(progFiles) + L"\\NVIDIA Corporation\\NVSMI\\nvml.dll";
+                nvmlDll = LoadLibraryW(p.c_str());
+            }
+        }
+        if (nvmlDll) {
+            auto pInit = reinterpret_cast<nvmlInitFn>(GetProcAddress(nvmlDll, "nvmlInit_v2"));
+            if (!pInit) pInit = reinterpret_cast<nvmlInitFn>(GetProcAddress(nvmlDll, "nvmlInit"));
+            pShutdown = reinterpret_cast<nvmlShutdownFn>(GetProcAddress(nvmlDll, "nvmlShutdown"));
+            pGetCount = reinterpret_cast<nvmlDeviceGetCountFn>(GetProcAddress(nvmlDll, "nvmlDeviceGetCount_v2"));
+            if (!pGetCount) pGetCount = reinterpret_cast<nvmlDeviceGetCountFn>(GetProcAddress(nvmlDll, "nvmlDeviceGetCount"));
+            pGetHandle = reinterpret_cast<nvmlDeviceGetHandleByIndexFn>(GetProcAddress(nvmlDll, "nvmlDeviceGetHandleByIndex_v2"));
+            if (!pGetHandle) pGetHandle = reinterpret_cast<nvmlDeviceGetHandleByIndexFn>(GetProcAddress(nvmlDll, "nvmlDeviceGetHandleByIndex"));
+            pGetName = reinterpret_cast<nvmlDeviceGetNameFn>(GetProcAddress(nvmlDll, "nvmlDeviceGetName"));
+            pGetTemp = reinterpret_cast<nvmlDeviceGetTemperatureFn>(GetProcAddress(nvmlDll, "nvmlDeviceGetTemperature"));
+            pGetClock = reinterpret_cast<nvmlDeviceGetClockInfoFn>(GetProcAddress(nvmlDll, "nvmlDeviceGetClockInfo"));
+            pGetUtil = reinterpret_cast<nvmlDeviceGetUtilizationRatesFn>(GetProcAddress(nvmlDll, "nvmlDeviceGetUtilizationRates"));
+            pGetMem = reinterpret_cast<nvmlDeviceGetMemoryInfoFn>(GetProcAddress(nvmlDll, "nvmlDeviceGetMemoryInfo"));
+            pGetPower = reinterpret_cast<nvmlDeviceGetPowerUsageFn>(GetProcAddress(nvmlDll, "nvmlDeviceGetPowerUsage"));
+            pGetPowerLimit = reinterpret_cast<nvmlDeviceGetPowerLimitFn>(GetProcAddress(nvmlDll, "nvmlDeviceGetEnforcedPowerLimit"));
+            if (!pGetPowerLimit) pGetPowerLimit = reinterpret_cast<nvmlDeviceGetPowerLimitFn>(GetProcAddress(nvmlDll, "nvmlDeviceGetPowerManagementLimit"));
+            pGetDefaultPowerLimit = reinterpret_cast<nvmlDeviceGetPowerLimitFn>(GetProcAddress(nvmlDll, "nvmlDeviceGetPowerManagementDefaultLimit"));
+            pGetFieldValues = reinterpret_cast<nvmlDeviceGetFieldValuesFn>(GetProcAddress(nvmlDll, "nvmlDeviceGetFieldValues"));
 
-        auto pInit = reinterpret_cast<nvmlInitFn>(GetProcAddress(nvmlDll, "nvmlInit_v2"));
-        if (!pInit) pInit = reinterpret_cast<nvmlInitFn>(GetProcAddress(nvmlDll, "nvmlInit"));
-        pShutdown = reinterpret_cast<nvmlShutdownFn>(GetProcAddress(nvmlDll, "nvmlShutdown"));
-        pGetCount = reinterpret_cast<nvmlDeviceGetCountFn>(GetProcAddress(nvmlDll, "nvmlDeviceGetCount_v2"));
-        if (!pGetCount) pGetCount = reinterpret_cast<nvmlDeviceGetCountFn>(GetProcAddress(nvmlDll, "nvmlDeviceGetCount"));
-        pGetHandle = reinterpret_cast<nvmlDeviceGetHandleByIndexFn>(GetProcAddress(nvmlDll, "nvmlDeviceGetHandleByIndex_v2"));
-        if (!pGetHandle) pGetHandle = reinterpret_cast<nvmlDeviceGetHandleByIndexFn>(GetProcAddress(nvmlDll, "nvmlDeviceGetHandleByIndex"));
-        pGetName = reinterpret_cast<nvmlDeviceGetNameFn>(GetProcAddress(nvmlDll, "nvmlDeviceGetName"));
-        pGetTemp = reinterpret_cast<nvmlDeviceGetTemperatureFn>(GetProcAddress(nvmlDll, "nvmlDeviceGetTemperature"));
-        pGetClock = reinterpret_cast<nvmlDeviceGetClockInfoFn>(GetProcAddress(nvmlDll, "nvmlDeviceGetClockInfo"));
-        pGetUtil = reinterpret_cast<nvmlDeviceGetUtilizationRatesFn>(GetProcAddress(nvmlDll, "nvmlDeviceGetUtilizationRates"));
-        pGetMem = reinterpret_cast<nvmlDeviceGetMemoryInfoFn>(GetProcAddress(nvmlDll, "nvmlDeviceGetMemoryInfo"));
-        pGetPower = reinterpret_cast<nvmlDeviceGetPowerUsageFn>(GetProcAddress(nvmlDll, "nvmlDeviceGetPowerUsage"));
-        pGetPowerLimit = reinterpret_cast<nvmlDeviceGetPowerLimitFn>(GetProcAddress(nvmlDll, "nvmlDeviceGetEnforcedPowerLimit"));
-        if (!pGetPowerLimit) pGetPowerLimit = reinterpret_cast<nvmlDeviceGetPowerLimitFn>(GetProcAddress(nvmlDll, "nvmlDeviceGetPowerManagementLimit"));
+            if (pInit && pGetCount && pGetHandle && pInit() == 0) {
+                nvmlReady = true;
+            }
+        }
+    }
 
-        if (pInit && pGetCount && pGetHandle && pInit() == 0) {
-            nvmlReady = true;
+    void InitNvapi() {
+        if (nvapiAttempted) return;
+        nvapiAttempted = true;
+        nvapiDll = LoadLibraryW(L"nvapi64.dll");
+        if (!nvapiDll) return;
+        auto qi = reinterpret_cast<nvapiQueryInterfaceFn>(GetProcAddress(nvapiDll, "nvapi_QueryInterface"));
+        if (!qi) return;
+        auto pInit = reinterpret_cast<nvapiInitFn>(qi(0x0150E828));
+        pNvEnum = reinterpret_cast<nvapiEnumPhysicalGpusFn>(qi(0xE5AC921F));
+        pNvPowerTopo = reinterpret_cast<nvapiClientPowerTopologyGetStatusFn>(qi(0xEDCF624E));
+        if (pInit && pNvEnum && pNvPowerTopo && pInit() == 0) {
+            nvapiReady = true;
         }
     }
 
@@ -131,12 +198,17 @@ struct GpuMonitor::Impl {
             FreeLibrary(nvmlDll);
             nvmlDll = nullptr;
         }
+        if (nvapiDll) {
+            FreeLibrary(nvapiDll);
+            nvapiDll = nullptr;
+        }
     }
 };
 
 GpuMonitor::GpuMonitor() : impl_(std::make_unique<Impl>()) {
     impl_->InitPdh();
     impl_->InitNvml();
+    impl_->InitNvapi();
 }
 
 GpuMonitor::~GpuMonitor() = default;
@@ -286,13 +358,64 @@ void GpuMonitor::Sample(GpuSnapshot& out) {
                                     0.0, 100.0);
                             }
                         }
-                        unsigned int powerMw = 0;
-                        if (impl_->pGetPower && impl_->pGetPower(nvDev, &powerMw) == 0 && powerMw > 0) {
-                            dev.powerWatts = static_cast<double>(powerMw) / 1000.0;
-                        }
                         unsigned int limitMw = 0;
                         if (impl_->pGetPowerLimit && impl_->pGetPowerLimit(nvDev, &limitMw) == 0 && limitMw > 0) {
                             dev.powerLimitWatts = static_cast<double>(limitMw) / 1000.0;
+                        } else if (impl_->pGetDefaultPowerLimit && impl_->pGetDefaultPowerLimit(nvDev, &limitMw) == 0 && limitMw > 0) {
+                            dev.powerLimitWatts = static_cast<double>(limitMw) / 1000.0;
+                        }
+
+                        unsigned int powerMw = 0;
+                        if (impl_->pGetPower && impl_->pGetPower(nvDev, &powerMw) == 0 && powerMw > 0) {
+                            dev.powerWatts = static_cast<double>(powerMw) / 1000.0;
+                            dev.powerSource = L"NVIDIA NVML";
+                        } else if (impl_->pGetFieldValues) {
+                            nvmlFieldValue_t fields[2]{};
+                            fields[0].fieldId = 186; // NVML_FI_DEV_POWER_INSTANT
+                            fields[1].fieldId = 185; // NVML_FI_DEV_POWER_AVERAGE
+                            if (impl_->pGetFieldValues(nvDev, 2, fields) == 0) {
+                                for (const auto& f : fields) {
+                                    if (f.nvmlReturn != 0) continue;
+                                    double mw = 0.0;
+                                    if (f.valueType == 1) mw = static_cast<double>(f.value.uiVal);
+                                    else if (f.valueType == 2) mw = static_cast<double>(f.value.ulVal);
+                                    else if (f.valueType == 3) mw = static_cast<double>(f.value.ullVal);
+                                    else if (f.valueType == 0) mw = f.value.dVal;
+                                    if (mw > 10.0) {
+                                        dev.powerWatts = mw / 1000.0;
+                                        dev.powerSource = L"NVIDIA NVML (Field)";
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+
+                        if (!dev.powerWatts && impl_->nvapiReady && impl_->pNvEnum && impl_->pNvPowerTopo && dev.powerLimitWatts) {
+                            void* nvHandles[64]{};
+                            unsigned int nvApiCnt = 0;
+                            if (impl_->pNvEnum(nvHandles, &nvApiCnt) == 0 && i < nvApiCnt && nvHandles[i]) {
+                                NvPowerTopologyStatusV1 topo{};
+                                topo.version = (1u << 16) | static_cast<unsigned int>(sizeof(NvPowerTopologyStatusV1));
+                                if (impl_->pNvPowerTopo(nvHandles[i], &topo) == 0 && topo.count > 0) {
+                                    unsigned int maxMilliPct = 0;
+                                    const unsigned int lim = std::min<unsigned int>(topo.count, 4u);
+                                    for (unsigned int ti = 0; ti < lim; ++ti) {
+                                        if (topo.entries[ti].power > maxMilliPct) {
+                                            maxMilliPct = topo.entries[ti].power;
+                                        }
+                                    }
+                                    if (maxMilliPct > 0) {
+                                        dev.powerWatts = (*dev.powerLimitWatts) * (static_cast<double>(maxMilliPct) / 100000.0);
+                                        dev.powerSource = L"NVIDIA NVAPI";
+                                    }
+                                }
+                            }
+                        }
+
+                        if (!dev.powerWatts && dev.powerSource.empty()) {
+                            dev.powerSource = dev.powerLimitWatts
+                                ? (L"No board power sensor (TDP Limit " + FormatWatts(*dev.powerLimitWatts, 0) + L")")
+                                : L"No board power sensor exposed";
                         }
                     }
                 }

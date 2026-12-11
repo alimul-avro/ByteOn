@@ -6,7 +6,7 @@
   <img src="https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011%20x64-0078D4?style=flat-square&logo=windows" alt="Windows 10 / 11 x64">
   <img src="https://img.shields.io/badge/Language-C%2B%2B20%20%2B%20Direct2D-00599C?style=flat-square&logo=cplusplus" alt="C++20 + Direct2D">
   <img src="https://img.shields.io/badge/Kernel%20Drivers-Zero%20(.sys%20Free)-16A34A?style=flat-square" alt="Zero Kernel Drivers">
-  <img src="https://img.shields.io/badge/Tests-82%20Passed-22C55E?style=flat-square" alt="82 Tests Passing">
+  <img src="https://img.shields.io/badge/Tests-86%20Passed-22C55E?style=flat-square" alt="86 Tests Passing">
   <img src="https://img.shields.io/badge/License-Anti--996%20v1.0-6366F1?style=flat-square" alt="Anti-996 License v1.0">
 </p>
 
@@ -49,9 +49,8 @@ Inspired by and completely modernizing [TrafficMonitor](https://github.com/zhong
 
 - **Windows Taskbar Monitor (Primary Experience)**
   - **7 Independent Modules:** CPU, RAM, GPU, Network, Battery (auto-hidden on desktops), Storage, and **Power** (`PWR` total Watts, optional CPU/GPU breakdown, mini sparkline, and rich hover tooltip).
-  - **11 Built-in Layouts:** Minimal, Compact, Standard, Detailed, Horizontal, Vertical (2-Row), Icon Only, Text Only, Icon + Percentage, Icon + Value + Graph, and Custom.
-  - **Full Visual Customization:** Module reordering, sub-metric toggles, spacing, padding, height override, separators, alignment, custom widths, click/double-click/middle-click actions, and a **Live Taskbar Preview** inside the Dashboard.
-  - **Dual Windows 10/11 Integration:** `DockedOverlay` (seamless on Windows 11 XAML taskbar with fullscreen auto-hide) and `EmbeddedChild` (`Shell_TrayWnd` on Windows 10), plus automatic `TaskbarCreated` Explorer restart recovery.
+  - **TrafficMonitor-Style Blending & Text Modes:** Choose from `Seamless Blend (TrafficMonitor)` (transparent over Windows 10/11 taskbar), `Frosted Glass Pill`, `Solid Theme Card`, or `Accent Underline Bar`, paired with `Metric Colored`, `Theme Foreground`, `Adaptive Taskbar Ink`, or `Threshold Heatmap` text modes.
+  - **6 Graph Variations & 11 Layouts:** Display `Inline Progress Meter`, `Backdrop Fill Graph`, `Mini Equalizer Bars`, `Sparkline Area`, `Sparkline Line`, or `None` alongside Minimal through Custom layouts, with quick Dark/Light Win11 taskbar preview, inline font sizing/bold controls, and automatic `TaskbarCreated` Explorer recovery.
 - **Grouped Task Manager with Search & App Icons (`Processes` Page)**
   - **Smart App Grouping:** Automatically groups multi-process apps (e.g., `Antigravity (10)`, `chrome (13)`, `steamwebhelper (6)`) under their root parent process with summed CPU %, Working Set RAM, Disk I/O, and thread totals — expand `▸` to inspect individual workers or click **`End All`** to close the parent and all worker processes together.
   - **Instant Search (`Ctrl+F`):** Real-time filtering by application name, executable name, full install path, or PID, plus `All` / `Active` / `>100MB` pills and one-click `Grouped` / `Flat` view switching.
@@ -59,7 +58,7 @@ Inspired by and completely modernizing [TrafficMonitor](https://github.com/zhong
   - **Safe System Protection:** Blocks accidental termination of Idle PID `0`, System PID `4`, and ByteOn's own PID.
 - **Power Consumption Telemetry (`Power` Page, Overview & Tooltips)**
   - **CPU Power:** Real-time Intel/AMD RAPL energy rails via Windows PDH `\Energy Meter(*)\Power` (Package, Cores/IA, iGPU/Uncore, DRAM).
-  - **GPU Power:** Optional user-mode NVIDIA NVML (`nvml.dll`) live power draw and board power limit (reports `N/A` honestly when hardware omits a power sensor).
+  - **GPU Power:** Multi-path detection using user-mode NVIDIA NVML (`nvmlDeviceGetPowerUsage` + `nvmlDeviceGetFieldValues`), NVIDIA NVAPI `ClientPowerTopologyGetStatus`, and Intel integrated GPU RAPL `PP1` fallback (reporting `N/A` with board TDP limit honestly when discrete GPUs omit a PCB power sensor).
   - **Total System Power:** Priority-selected reading (Battery Discharge -> ACPI `\Power Meter(*)\Power` -> Measured CPU + DRAM + GPU sum), cumulative session energy (`Wh`), and multi-series power history chart.
 - **Optimized for Low-End & Legacy Devices**
   - **Dedicated Low-End / Eco Performance Mode** (available in `Settings -> General`, `Settings -> Monitoring`, and the `Battery Saving` preset): relaxes polling to >=2000 ms, pauses background process-tree snapshots whenever the `Processes` tab is hidden/minimized, uses linear polylines & flat fills instead of Bezier gradients, eliminates 16ms hover animation timers, throttles hover repaints (`45ms`), caps shell icon extraction to 2/frame with FIFO bounds, and runs sampling at `THREAD_PRIORITY_BELOW_NORMAL`.
@@ -69,8 +68,8 @@ Inspired by and completely modernizing [TrafficMonitor](https://github.com/zhong
   - Uses strictly documented Windows user-mode APIs (`GetSystemTimes`, `NtQuerySystemInformation`, `CallNtPowerInformation`, `GlobalMemoryStatusEx`, `DXGI`, `PDH`, `GetIfTable2`, `SetupAPI` + `IOCTL_BATTERY_*`, `Toolhelp32`/`PSAPI`).
   - Completely eliminates legacy `WinRing0.sys` (`TrafficMonitor.sys`) and `.NET Framework` bridges.
   - Real laptop battery health (`Full Charge / Design × 100`), wear (`100 - Health`), cycle count, discharge rate, time on battery, and event-driven charging history (`battery_history.json`).
-- **14-Page Dashboard, Floating Monitor, Tray & Startup**
-  - 14-page Direct2D Dashboard (`Overview`, `CPU`, `Memory`, `GPU`, `Network`, `Storage`, `Battery`, `Processes`, `Power`, `Taskbar`, `Floating Monitor`, `Themes`, `Settings`, `About`), always-on-top Floating Desktop Monitor, adaptive light/dark System Tray icon, **Start with Windows**, and **Start Minimized** (`--minimized`).
+- **Collapsible 14-Page Dashboard, Floating Monitor, Tray & Startup**
+  - Starts directly on the **Processes** tab with a collapsible navigation sidebar (`«`/`»` rail with hover icon labels), 14 Direct2D pages (`Processes`, `Overview`, `Power`, `CPU`, `Memory`, `GPU`, `Network`, `Storage`, `Battery`, `Taskbar`, `Floating Monitor`, `Themes`, `Settings`, `About`), always-on-top Floating Desktop Monitor, adaptive light/dark System Tray icon, **Start with Windows**, and **Start Minimized** (`--minimized`).
 
 ---
 

@@ -47,6 +47,7 @@ struct GpuDeviceSnapshot {
     std::optional<double> memoryClockMhz;
     std::optional<double> powerWatts;
     std::optional<double> powerLimitWatts;
+    std::wstring powerSource;
     bool isSoftwareAdapter = false;
 };
 
@@ -180,6 +181,8 @@ struct PowerSnapshot {
     std::optional<double> dramWatts;
     std::optional<double> gpuWatts;
     std::optional<double> gpuPowerLimitWatts;
+    std::wstring gpuPowerSource;
+    bool gpuPowerIsIgpuRapl = false;
     std::optional<double> acpiPlatformWatts;
     std::optional<double> batteryDischargeWatts;
     std::optional<double> totalSystemWatts;
