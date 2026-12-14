@@ -91,7 +91,8 @@ enum class TaskbarGraphStyle : uint8_t {
     SparklineLine = 2,  // Crisp line graph beside metric
     MiniBars = 3,       // 8-bar equalizer histogram beside metric
     InlineMeter = 4,    // Compact horizontal utilization bar inside item (0px extra width)
-    BackdropGraph = 5   // Subtle translucent live area fill behind item text (0px extra width)
+    BackdropGraph = 5,  // Subtle translucent live area fill behind item text (0px extra width)
+    BackdropBars = 6    // Translucent low/high bar histogram in number background (0px extra width)
 };
 
 struct TaskbarModuleConfig {
@@ -125,7 +126,7 @@ struct TaskbarConfig {
     TaskbarAlignment alignment = TaskbarAlignment::Center;
     TaskbarSurfaceStyle surfaceStyle = TaskbarSurfaceStyle::SeamlessBlend;
     TaskbarColorMode colorMode = TaskbarColorMode::MetricColored;
-    TaskbarGraphStyle graphStyle = TaskbarGraphStyle::InlineMeter;
+    TaskbarGraphStyle graphStyle = TaskbarGraphStyle::BackdropBars;
     int offsetXPx = 0;
     int offsetYPx = 0;
     bool hideInFullscreen = true;

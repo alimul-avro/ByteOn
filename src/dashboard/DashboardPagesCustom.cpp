@@ -270,7 +270,8 @@ float DashboardPages::RenderTaskbar(ID2D1RenderTarget* rt, float x, float y, flo
     // Graph View Variation + Bold Quick Toggle
     std::vector<std::wstring> grOpts{
         L"None", L"Sparkline Area", L"Sparkline Line",
-        L"Mini Equalizer Bars", L"Inline Progress Meter", L"Backdrop Fill Graph"
+        L"Mini Equalizer Bars", L"Inline Progress Meter", L"Backdrop Fill Graph",
+        L"Backdrop Bars (Low/High)"
     };
     UiToolkit::DrawLabel(rt, L"Graph Variation", D2D1::RectF(x + 16, ly, x + 170, ly + 30), st.activeTheme.palette.foreground, ds, 9.5f, 500);
     UiToolkit::DrawDropdown(rt, 2008, D2D1::RectF(x + 175, ly, x + w * 0.5f - 8, ly + 30),
@@ -311,10 +312,10 @@ float DashboardPages::RenderTaskbar(ID2D1RenderTarget* rt, float x, float y, flo
         if (st.onConfigChanged) st.onConfigChanged();
     }
     if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 48 + togW * 2, ly, x + w - 16, ly + 30), L"Mini Graphs", L"", tb.showMiniGraph, st.activeTheme, st.config->typography, in)) {
-        if (tb.showMiniGraph && (tb.graphStyle == TaskbarGraphStyle::None || tb.graphStyle == TaskbarGraphStyle::InlineMeter || tb.graphStyle == TaskbarGraphStyle::BackdropGraph)) {
+        if (tb.showMiniGraph && (tb.graphStyle == TaskbarGraphStyle::None || tb.graphStyle == TaskbarGraphStyle::InlineMeter || tb.graphStyle == TaskbarGraphStyle::BackdropGraph || tb.graphStyle == TaskbarGraphStyle::BackdropBars)) {
             tb.graphStyle = TaskbarGraphStyle::SparklineArea;
         } else if (!tb.showMiniGraph && (tb.graphStyle == TaskbarGraphStyle::SparklineArea || tb.graphStyle == TaskbarGraphStyle::SparklineLine || tb.graphStyle == TaskbarGraphStyle::MiniBars)) {
-            tb.graphStyle = TaskbarGraphStyle::InlineMeter;
+            tb.graphStyle = TaskbarGraphStyle::BackdropBars;
         }
         if (st.onConfigChanged) st.onConfigChanged();
     }

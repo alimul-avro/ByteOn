@@ -501,7 +501,7 @@ TaskbarLayoutMetrics TaskbarRenderer::Render(
             iconCol = iconCol.WithOpacity(itemOpacity);
             netUpCol = netUpCol.WithOpacity(itemOpacity);
 
-            // Backdrop area fill graph variation (0px extra horizontal width)
+            // Backdrop fill / bar chart variations behind numbers (0px extra horizontal width)
             if (effGraph == TaskbarGraphStyle::BackdropGraph && !cm.content.history.empty()) {
                 D2D1_RECT_F bgRc = D2D1::RectF(modRect.left + 2.0f, modRect.top + 3.0f, modRect.right - 2.0f, modRect.bottom - 2.0f);
                 GraphRenderConfig bgCfg = cfg.graphs;
@@ -515,6 +515,67 @@ TaskbarLayoutMetrics TaskbarRenderer::Render(
                     bgCfg.gradientFill = false;
                 }
                 GraphRenderer::Draw(rt, bgRc, {{cm.content.history, iconCol}}, 0.0f, cm.content.historyMax, bgCfg, theme, true);
+            } else if (effGraph == TaskbarGraphStyle::BackdropBars && !cm.content.history.empty()) {
+                const float bgLeft = (showIcons && layout != TaskbarLayoutType::IconOnly)
+                    ? (modRect.left + iconSize + 9.0f) : (modRect.left + 3.0f);
+                const float bgRight = std::max(bgLeft + 10.0f, modRect.right - 3.0f);
+                const float availW = bgRight - bgLeft;
+                const size_t kBars = std::clamp<size_t>(static_cast<size_t>(availW / 4.2f), 8, 16);
+                const float gapPx = 1.5f;
+                const float barW = std::max(1.8f, (availW - gapPx * static_cast<float>(kBars - 1)) / static_cast<float>(kBars));
+                const float barBottom = modRect.bottom - 1.5f;
+                const float maxBarH = std::max(5.0f, modH * 0.46f);
+
+                const size_t nHist = cm.content.history.size();
+                std::vector<float> win(kBars, 0.0f);
+                float minV = cm.content.history.front();
+                float maxV = cm.content.history.front();
+                size_t maxIdx = 0;
+                for (size_t bi = 0; bi < kBars; ++bi) {
+                    size_t histIdx = (nHist >= kBars) ? (nHist - kBars + bi) : (bi * nHist / kBars);
+                    float v = std::max(0.0f, cm.content.history[histIdx]);
+                    win[bi] = v;
+                    if (bi == 0 || v < minV) minV = v;
+                    if (bi == 0 || v > maxV) {
+                        maxV = v;
+                        maxIdx = bi;
+                    }
+                }
+
+                const float hMax = std::max(0.01f, cm.content.historyMax);
+                const float span = std::max(maxV - minV, hMax * 0.14f);
+                const float baseLow = std::max(0.0f, minV - span * 0.10f);
+
+                for (size_t bi = 0; bi < kBars; ++bi) {
+                    const float v = win[bi];
+                    const float absNorm = std::clamp(v / hMax, 0.0f, 1.0f);
+                    const float relNorm = std::clamp((v - baseLow) / span, 0.0f, 1.0f);
+                    const float barNorm = (maxV <= 0.01f) ? 0.06f
+                        : std::clamp(0.22f * absNorm + 0.78f * relNorm, 0.07f, 1.0f);
+                    const float bx = bgLeft + static_cast<float>(bi) * (barW + gapPx);
+                    const float bh = std::max(2.0f, maxBarH * barNorm);
+
+                    ColorRGBA barCol = iconCol;
+                    float op = lightBackdrop ? 0.14f : 0.16f;
+                    if (absNorm >= 0.75f) {
+                        barCol = (absNorm >= 0.88f) ? EnsureReadableOnTaskbar(theme.palette.statusCritical, lightBackdrop)
+                                                    : EnsureReadableOnTaskbar(theme.palette.statusWarn, lightBackdrop);
+                        op = lightBackdrop ? 0.30f : 0.34f;
+                    } else if (relNorm >= 0.72f) {
+                        op = lightBackdrop ? 0.28f : 0.32f;
+                    } else if (relNorm >= 0.38f) {
+                        op = lightBackdrop ? 0.20f : 0.23f;
+                    }
+
+                    br->SetColor(ToD2D(barCol.WithOpacity(op)));
+                    rt->FillRoundedRectangle(D2D1::RoundedRect(
+                        D2D1::RectF(bx, barBottom - bh, bx + barW, barBottom), 1.0f, 1.0f), br.Get());
+
+                    if (bi == maxIdx && maxV > minV + 0.5f) {
+                        br->SetColor(ToD2D(barCol.WithOpacity(0.70f)));
+                        rt->FillRectangle(D2D1::RectF(bx, barBottom - bh, bx + barW, barBottom - bh + 1.2f), br.Get());
+                    }
+                }
             }
 
             float ix = modRect.left + 5.0f;

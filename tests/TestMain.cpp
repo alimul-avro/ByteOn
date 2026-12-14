@@ -139,10 +139,10 @@ void RenderQaVisuals(const std::filesystem::path& outDir) {
             float y;
         };
         ShowcaseRow rows[] = {
-            {"midnight",   TaskbarLayoutType::Standard,       TaskbarSurfaceStyle::SeamlessBlend, TaskbarColorMode::MetricColored,   TaskbarGraphStyle::InlineMeter,   false, 16.0f},
-            {"midnight",   TaskbarLayoutType::Standard,       TaskbarSurfaceStyle::SeamlessBlend, TaskbarColorMode::MetricColored,   TaskbarGraphStyle::BackdropGraph, false, 82.0f},
+            {"midnight",   TaskbarLayoutType::Standard,       TaskbarSurfaceStyle::SeamlessBlend, TaskbarColorMode::MetricColored,   TaskbarGraphStyle::BackdropBars,  false, 16.0f},
+            {"midnight",   TaskbarLayoutType::Standard,       TaskbarSurfaceStyle::SeamlessBlend, TaskbarColorMode::MetricColored,   TaskbarGraphStyle::InlineMeter,   false, 82.0f},
             {"cyber_cyan", TaskbarLayoutType::IconValueGraph, TaskbarSurfaceStyle::FrostedPill,   TaskbarColorMode::MetricColored,   TaskbarGraphStyle::MiniBars,      false, 148.0f},
-            {"pure_white", TaskbarLayoutType::Compact,        TaskbarSurfaceStyle::SeamlessBlend, TaskbarColorMode::AdaptiveTaskbar, TaskbarGraphStyle::SparklineLine, true,  214.0f}
+            {"pure_white", TaskbarLayoutType::Compact,        TaskbarSurfaceStyle::SeamlessBlend, TaskbarColorMode::AdaptiveTaskbar, TaskbarGraphStyle::BackdropBars,  true,  214.0f}
         };
 
         Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> barBr;
@@ -626,11 +626,21 @@ int main(int argc, char** argv) {
         tbCfg.taskbar.graphStyle = TaskbarGraphStyle::BackdropGraph;
         float wBackdrop = TaskbarRenderer::Measure(40.0f, mSnap, tbCfg).widthDip;
 
+        tbCfg.taskbar.graphStyle = TaskbarGraphStyle::BackdropBars;
+        float wBackdropBars = TaskbarRenderer::Measure(40.0f, mSnap, tbCfg).widthDip;
+
         tbCfg.taskbar.graphStyle = TaskbarGraphStyle::MiniBars;
         float wBars = TaskbarRenderer::Measure(40.0f, mSnap, tbCfg).widthDip;
 
-        Check(std::abs(wInline - wNone) < 0.5f && std::abs(wBackdrop - wNone) < 0.5f && wBars > wNone + 30.0f,
-              "InlineMeter and BackdropGraph add 0px horizontal overhead while MiniBars expands cleanly");
+        Check(std::abs(wInline - wNone) < 0.5f && std::abs(wBackdrop - wNone) < 0.5f &&
+              std::abs(wBackdropBars - wNone) < 0.5f && wBars > wNone + 30.0f,
+              "InlineMeter, BackdropGraph, and BackdropBars add 0px horizontal overhead while MiniBars expands cleanly");
+
+        // BackdropBars JSON round-trip check
+        tbCfg.taskbar.graphStyle = TaskbarGraphStyle::BackdropBars;
+        AppConfig tbBarsLoaded = AppConfig::FromJson(tbCfg.ToJson());
+        Check(tbBarsLoaded.taskbar.graphStyle == TaskbarGraphStyle::BackdropBars,
+              "TaskbarConfig persists BackdropBars graphStyle");
 
         // iGPU RAPL PP1 total power de-duplication (does not double-count cpuPackageWatts)
         PowerSnapshot igpuSnap;

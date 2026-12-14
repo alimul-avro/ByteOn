@@ -108,7 +108,7 @@ TaskbarConfig TaskbarConfig::FromJson(const JsonValue& v) {
     if (v.Has("alignment")) tc.alignment = static_cast<TaskbarAlignment>(std::clamp(v.Get("alignment").AsInt(1), 0, 2));
     if (v.Has("surfaceStyle")) tc.surfaceStyle = static_cast<TaskbarSurfaceStyle>(std::clamp(v.Get("surfaceStyle").AsInt(0), 0, 3));
     if (v.Has("colorMode")) tc.colorMode = static_cast<TaskbarColorMode>(std::clamp(v.Get("colorMode").AsInt(0), 0, 3));
-    if (v.Has("graphStyle")) tc.graphStyle = static_cast<TaskbarGraphStyle>(std::clamp(v.Get("graphStyle").AsInt(4), 0, 5));
+    if (v.Has("graphStyle")) tc.graphStyle = static_cast<TaskbarGraphStyle>(std::clamp(v.Get("graphStyle").AsInt(6), 0, 6));
     if (v.Has("offsetXPx")) tc.offsetXPx = std::clamp(v.Get("offsetXPx").AsInt(0), -400, 400);
     if (v.Has("offsetYPx")) tc.offsetYPx = std::clamp(v.Get("offsetYPx").AsInt(0), -60, 60);
     if (v.Has("hideInFullscreen")) tc.hideInFullscreen = v.Get("hideInFullscreen").AsBool(true);
