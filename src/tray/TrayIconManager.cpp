@@ -115,6 +115,21 @@ void TrayIconManager::Update(
     Shell_NotifyIconW(NIM_MODIFY, &nid);
 }
 
+void TrayIconManager::ShowBalloonAlert(const std::wstring& title, const std::wstring& message) {
+    if (!hwnd_ || !iconAdded_) return;
+    NOTIFYICONDATAW nid{};
+    nid.cbSize = sizeof(nid);
+    nid.hWnd = hwnd_;
+    nid.uID = 1;
+    nid.uFlags = NIF_INFO;
+    nid.dwInfoFlags = NIIF_WARNING | NIIF_NOSOUND;
+    std::wstring t = title.substr(0, 62);
+    std::wstring m = message.substr(0, 250);
+    wcscpy_s(nid.szInfoTitle, t.c_str());
+    wcscpy_s(nid.szInfo, m.c_str());
+    Shell_NotifyIconW(NIM_MODIFY, &nid);
+}
+
 void TrayIconManager::ShowContextMenu() {
     HMENU menu = CreatePopupMenu();
     if (!menu) return;
@@ -193,7 +208,9 @@ LRESULT TrayIconManager::HandleMessage(UINT msg, WPARAM, LPARAM lParam) {
         return 0;
     }
     if (msg == kTrayCallbackMsg) {
-        if (lParam == WM_LBUTTONUP || lParam == WM_LBUTTONDBLCLK) {
+        if (lParam == WM_LBUTTONUP) {
+            if (onCommand_) onCommand_(CmdTogglePopover);
+        } else if (lParam == WM_LBUTTONDBLCLK) {
             if (onCommand_) onCommand_(CmdShowDashboard);
         } else if (lParam == WM_RBUTTONUP || lParam == WM_CONTEXTMENU) {
             ShowContextMenu();

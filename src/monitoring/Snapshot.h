@@ -160,6 +160,7 @@ struct ProcessEntry {
     double ioReadBytesPerSec = 0.0;
     double ioWriteBytesPerSec = 0.0;
     uint32_t threadCount = 0;
+    uint32_t netConnections = 0;
 };
 
 struct ProcessSnapshot {
@@ -216,6 +217,8 @@ struct SystemSnapshot {
     ProcessSnapshot processes;
     PowerSnapshot power;
     MetricHistory history;
+    bool alertActive = false;
+    std::wstring alertSummary;
 };
 
 } // namespace byteon

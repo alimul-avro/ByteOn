@@ -246,6 +246,101 @@ bool UiToolkit::DrawSlider(
 
 static UiToolkit::DropdownPopupState g_activeDropdown;
 
+namespace {
+struct PopupLayout {
+    D2D1_RECT_F popRect{};
+    float itemH = 28.0f;
+    int maxVisible = 1;
+    int startIdx = 0;
+};
+
+PopupLayout ComputeDropdownLayout(
+    float viewportW,
+    float viewportH,
+    const UiToolkit::DropdownPopupState& st) {
+    PopupLayout pl;
+    const int count = static_cast<int>(st.options.size());
+    const float maxPopupH = std::min(260.0f, std::max(80.0f, viewportH - 48.0f));
+    const float popH = std::min(maxPopupH, static_cast<float>(count) * pl.itemH + 8.0f);
+    const float popW = std::max(180.0f, st.anchorRect.right - st.anchorRect.left);
+
+    float top = st.anchorRect.bottom + 4.0f;
+    if (top + popH > viewportH - 12.0f) {
+        top = std::max(12.0f, st.anchorRect.top - popH - 4.0f);
+    }
+    float left = std::clamp(st.anchorRect.left, 8.0f, std::max(8.0f, viewportW - popW - 8.0f));
+    pl.popRect = D2D1::RectF(left, top, left + popW, top + popH);
+    pl.maxVisible = std::max(1, static_cast<int>((popH - 8.0f) / pl.itemH));
+    if (count > pl.maxVisible) {
+        if (st.scrollOffset < 0) {
+            pl.startIdx = std::clamp(st.selectedIndex - pl.maxVisible / 2, 0, count - pl.maxVisible);
+        } else {
+            pl.startIdx = std::clamp(st.scrollOffset, 0, count - pl.maxVisible);
+        }
+    }
+    return pl;
+}
+} // namespace
+
+void UiToolkit::ClearActiveDropdown() {
+    g_activeDropdown = DropdownPopupState{};
+}
+
+bool UiToolkit::HandleActiveDropdownInput(
+    float viewportW,
+    float viewportH,
+    UiInputState& input,
+    int wheelDelta) {
+    if (input.openDropdownId == 0 || g_activeDropdown.id != input.openDropdownId || g_activeDropdown.options.empty()) {
+        return false;
+    }
+
+    PopupLayout pl = ComputeDropdownLayout(viewportW, viewportH, g_activeDropdown);
+    g_activeDropdown.popupRect = pl.popRect;
+    const int count = static_cast<int>(g_activeDropdown.options.size());
+
+    if (wheelDelta != 0 && PointInRect(input.mouseX, input.mouseY, pl.popRect)) {
+        if (count > pl.maxVisible) {
+            int cur = (g_activeDropdown.scrollOffset < 0) ? pl.startIdx : g_activeDropdown.scrollOffset;
+            int step = (wheelDelta > 0) ? -2 : 2;
+            g_activeDropdown.scrollOffset = std::clamp(cur + step, 0, count - pl.maxVisible);
+        }
+        return true;
+    }
+
+    const bool insidePop = PointInRect(input.mouseX, input.mouseY, pl.popRect);
+    const bool insideAnchor = PointInRect(input.mouseX, input.mouseY, g_activeDropdown.anchorRect);
+
+    if (insidePop) {
+        if (input.mouseJustReleased) {
+            int relIdx = static_cast<int>((input.mouseY - (pl.popRect.top + 4.0f)) / pl.itemH);
+            int idx = pl.startIdx + relIdx;
+            if (idx >= 0 && idx < count && idx < pl.startIdx + pl.maxVisible) {
+                auto cb = g_activeDropdown.onSelect;
+                g_activeDropdown.id = 0;
+                input.openDropdownId = 0;
+                input.consumed = true;
+                if (cb) cb(idx);
+                return true;
+            }
+            input.openDropdownId = 0;
+            g_activeDropdown.id = 0;
+            input.consumed = true;
+            return true;
+        }
+        if (input.mouseJustPressed || input.mouseDown) {
+            input.consumed = true;
+        }
+        return true;
+    }
+
+    if (input.mouseJustReleased && !insideAnchor) {
+        input.openDropdownId = 0;
+        g_activeDropdown.id = 0;
+    }
+    return false;
+}
+
 void UiToolkit::DrawDropdown(
     ID2D1RenderTarget* rt,
     int id,
@@ -257,12 +352,19 @@ void UiToolkit::DrawDropdown(
     UiInputState& input,
     std::function<void(int)> onSelect) {
     const bool hovered = !input.consumed && PointInRect(input.mouseX, input.mouseY, rect);
-    const bool isOpen = (input.openDropdownId == id);
+    const bool wasOpen = (input.openDropdownId == id);
     if (hovered && input.mouseJustReleased) {
-        input.openDropdownId = isOpen ? 0 : id;
+        if (wasOpen) {
+            input.openDropdownId = 0;
+            g_activeDropdown.id = 0;
+        } else {
+            input.openDropdownId = id;
+            g_activeDropdown.scrollOffset = -1;
+        }
         input.consumed = true;
     }
 
+    const bool isOpen = (input.openDropdownId == id);
     Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> br;
     rt->CreateSolidColorBrush(ToD2D(hovered ? theme.palette.hover : theme.palette.surfaceAlt), &br);
     rt->FillRoundedRectangle(D2D1::RoundedRect(rect, 6.0f, 6.0f), br.Get());
@@ -281,7 +383,10 @@ void UiToolkit::DrawDropdown(
     rt->DrawLine(D2D1::Point2F(cx - 4, cy - 2), D2D1::Point2F(cx, cy + 2), br.Get(), 1.5f);
     rt->DrawLine(D2D1::Point2F(cx, cy + 2), D2D1::Point2F(cx + 4, cy - 2), br.Get(), 1.5f);
 
-    if (input.openDropdownId == id) {
+    if (isOpen) {
+        if (g_activeDropdown.id != id) {
+            g_activeDropdown.scrollOffset = -1;
+        }
         g_activeDropdown.id = id;
         g_activeDropdown.anchorRect = rect;
         g_activeDropdown.options = options;
@@ -303,42 +408,30 @@ void UiToolkit::DrawOpenDropdownPopup(
     const auto& opts = g_activeDropdown.options;
     if (opts.empty()) {
         input.openDropdownId = 0;
+        g_activeDropdown.id = 0;
         return;
     }
 
-    const float itemH = 28.0f;
-    const float maxPopupH = std::min(260.0f, viewportH - 40.0f);
-    const float popH = std::min(maxPopupH, static_cast<float>(opts.size()) * itemH + 8.0f);
-    const float popW = std::max(160.0f, g_activeDropdown.anchorRect.right - g_activeDropdown.anchorRect.left);
-
-    float top = g_activeDropdown.anchorRect.bottom + 4.0f;
-    if (top + popH > viewportH - 12.0f) {
-        top = std::max(12.0f, g_activeDropdown.anchorRect.top - popH - 4.0f);
+    PopupLayout pl = ComputeDropdownLayout(viewportW, viewportH, g_activeDropdown);
+    g_activeDropdown.popupRect = pl.popRect;
+    if (g_activeDropdown.scrollOffset < 0) {
+        g_activeDropdown.scrollOffset = pl.startIdx;
     }
-    float left = std::clamp(g_activeDropdown.anchorRect.left, 8.0f, std::max(8.0f, viewportW - popW - 8.0f));
-    D2D1_RECT_F popRect = D2D1::RectF(left, top, left + popW, top + popH);
 
     Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> br;
     rt->CreateSolidColorBrush(ToD2D(theme.palette.surface), &br);
-    rt->FillRoundedRectangle(D2D1::RoundedRect(popRect, 8.0f, 8.0f), br.Get());
-    rt->CreateSolidColorBrush(ToD2D(theme.palette.accent.WithOpacity(0.8f)), &br);
-    rt->DrawRoundedRectangle(D2D1::RoundedRect(popRect, 8.0f, 8.0f), br.Get(), 1.25f);
+    rt->FillRoundedRectangle(D2D1::RoundedRect(pl.popRect, 8.0f, 8.0f), br.Get());
+    rt->CreateSolidColorBrush(ToD2D(theme.palette.accent.WithOpacity(0.85f)), &br);
+    rt->DrawRoundedRectangle(D2D1::RoundedRect(pl.popRect, 8.0f, 8.0f), br.Get(), 1.25f);
 
-    const int maxVisible = std::max(1, static_cast<int>((popH - 8.0f) / itemH));
-    int startIdx = 0;
-    if (static_cast<int>(opts.size()) > maxVisible) {
-        startIdx = std::clamp(g_activeDropdown.selectedIndex - maxVisible / 2, 0,
-            static_cast<int>(opts.size()) - maxVisible);
-    }
-
-    rt->PushAxisAlignedClip(popRect, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-    float y = popRect.top + 4.0f;
-    for (int i = startIdx; i < static_cast<int>(opts.size()) && i < startIdx + maxVisible; ++i) {
-        D2D1_RECT_F ir = D2D1::RectF(popRect.left + 4.0f, y, popRect.right - 4.0f, y + itemH);
+    rt->PushAxisAlignedClip(pl.popRect, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+    float y = pl.popRect.top + 4.0f;
+    for (int i = pl.startIdx; i < static_cast<int>(opts.size()) && i < pl.startIdx + pl.maxVisible; ++i) {
+        D2D1_RECT_F ir = D2D1::RectF(pl.popRect.left + 4.0f, y, pl.popRect.right - 4.0f, y + pl.itemH);
         const bool hov = PointInRect(input.mouseX, input.mouseY, ir);
         const bool sel = (i == g_activeDropdown.selectedIndex);
         if (hov || sel) {
-            rt->CreateSolidColorBrush(ToD2D(hov ? theme.palette.hover : theme.palette.selection), &br);
+            br->SetColor(ToD2D(hov ? theme.palette.hover : theme.palette.selection));
             rt->FillRoundedRectangle(D2D1::RoundedRect(ir, 5.0f, 5.0f), br.Get());
         }
         DrawLabel(rt, opts[static_cast<size_t>(i)], D2D1::RectF(ir.left + 8, ir.top, ir.right - 8, ir.bottom),
@@ -346,19 +439,27 @@ void UiToolkit::DrawOpenDropdownPopup(
             typo.ResolveFor(FontTarget::Dashboard), 9.5f, sel ? 600 : 400);
 
         if (hov && input.mouseJustReleased) {
-            if (g_activeDropdown.onSelect) g_activeDropdown.onSelect(i);
+            auto cb = g_activeDropdown.onSelect;
             input.openDropdownId = 0;
+            g_activeDropdown.id = 0;
             input.consumed = true;
+            if (cb) cb(i);
+            break;
         }
-        y += itemH;
+        y += pl.itemH;
     }
     rt->PopAxisAlignedClip();
 
-    if (input.mouseJustReleased && !PointInRect(input.mouseX, input.mouseY, popRect) &&
-        !PointInRect(input.mouseX, input.mouseY, g_activeDropdown.anchorRect)) {
-        input.openDropdownId = 0;
-    } else if (PointInRect(input.mouseX, input.mouseY, popRect)) {
-        input.consumed = true;
+    if (static_cast<int>(opts.size()) > pl.maxVisible) {
+        // Subtle scroll indicator bar on right edge of popup
+        const float trackH = (pl.popRect.bottom - pl.popRect.top) - 12.0f;
+        const float thumbH = std::max(18.0f, trackH * (static_cast<float>(pl.maxVisible) / static_cast<float>(opts.size())));
+        const float maxOff = static_cast<float>(opts.size() - pl.maxVisible);
+        const float frac = (maxOff > 0.0f) ? (static_cast<float>(pl.startIdx) / maxOff) : 0.0f;
+        const float ty = pl.popRect.top + 6.0f + (trackH - thumbH) * frac;
+        br->SetColor(ToD2D(theme.palette.border.WithOpacity(0.85f)));
+        rt->FillRoundedRectangle(D2D1::RoundedRect(
+            D2D1::RectF(pl.popRect.right - 5.0f, ty, pl.popRect.right - 2.0f, ty + thumbH), 1.5f, 1.5f), br.Get());
     }
 }
 

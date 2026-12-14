@@ -127,6 +127,7 @@ struct TaskbarConfig {
     TaskbarSurfaceStyle surfaceStyle = TaskbarSurfaceStyle::SeamlessBlend;
     TaskbarColorMode colorMode = TaskbarColorMode::MetricColored;
     TaskbarGraphStyle graphStyle = TaskbarGraphStyle::BackdropBars;
+    int targetMonitorIndex = 0; // 0 = Primary Windows taskbar monitor, 1..N = Secondary monitors
     int offsetXPx = 0;
     int offsetYPx = 0;
     bool hideInFullscreen = true;
@@ -152,6 +153,7 @@ struct FloatingConfig {
     int widthPx = 300;
     int heightPx = 210;
     bool rememberPosition = true;
+    bool clickThrough = false; // Gaming HUD pass-through (WS_EX_TRANSPARENT)
     std::array<bool, static_cast<size_t>(MetricKind::Count)> moduleEnabled{true, true, true, true, true, false, true};
 
     JsonValue ToJson() const;
@@ -166,6 +168,7 @@ struct GeneralConfig {
     std::string language = "en-US";
     bool firstLaunchCompleted = false;
     bool sidebarCollapsed = false;
+    bool globalHotkeys = true;
 
     JsonValue ToJson() const;
     static GeneralConfig FromJson(const JsonValue& v);
@@ -181,6 +184,20 @@ struct ThemeConfig {
 
     JsonValue ToJson() const;
     static ThemeConfig FromJson(const JsonValue& v);
+};
+
+struct AlertConfig {
+    bool enabled = false;
+    int cpuThresholdPct = 90;
+    int ramThresholdPct = 90;
+    int tempThresholdC = 85;
+    int batteryLowPct = 20;
+    int sustainSeconds = 5;
+    bool trayNotifications = true;
+    bool taskbarFlash = true;
+
+    JsonValue ToJson() const;
+    static AlertConfig FromJson(const JsonValue& v);
 };
 
 struct AdvancedConfig {
@@ -203,6 +220,7 @@ struct AppConfig {
     GraphRenderConfig graphs;
     FloatingConfig floating;
     MonitoringSettings monitoring;
+    AlertConfig alerts;
     AdvancedConfig advanced;
 
     static AppConfig MakeDefault();

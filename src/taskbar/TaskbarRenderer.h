@@ -42,6 +42,13 @@ public:
         float heightDip,
         const SystemSnapshot& snap,
         const AppConfig& cfg);
+
+    static uint64_t ComputeRenderSignature(
+        float heightDip,
+        const SystemSnapshot& snap,
+        const AppConfig& cfg,
+        const ThemeDefinition& theme,
+        const HoverEngine* hoverEngine);
 };
 
 } // namespace byteon

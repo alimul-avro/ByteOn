@@ -54,6 +54,8 @@ public:
         const AppConfig& cfg,
         const ThemeDefinition& theme);
 
+    static std::vector<std::wstring> EnumerateDisplayLabels();
+
     void RefreshPositionAndRender(bool forceReposition = false);
     HWND GetHwnd() const { return hwnd_; }
     bool IsEmbeddedMode() const { return usingEmbedded_; }
@@ -65,6 +67,7 @@ private:
     void EnsureWindowMode();
     void UpdatePosition(int desiredPxW, int desiredPxH);
     bool IsFullscreenAppActive() const;
+    static void CALLBACK WinEventProc(HWINEVENTHOOK hook, DWORD event, HWND hwnd, LONG idObject, LONG idChild, DWORD dwEventThread, DWORD dwmsEventTime);
     std::optional<MetricKind> HitTest(int clientX, int clientY) const;
     RECT GetModuleScreenRect(MetricKind kind) const;
     void ShowContextMenu(POINT screenPt);
@@ -92,6 +95,9 @@ private:
     int lastPosX_ = 0;
     int lastPosY_ = 0;
     ULONGLONG lastAnimTick_ = 0;
+    uint64_t lastRenderSig_ = 0;
+    UINT lastDpi_ = 96;
+    HWINEVENTHOOK fgHook_ = nullptr;
 
     ActionCallback onAction_;
     CommandCallback onCommand_;

@@ -78,11 +78,21 @@ public:
     struct DropdownPopupState {
         int id = 0;
         D2D1_RECT_F anchorRect{};
+        D2D1_RECT_F popupRect{};
         std::vector<std::wstring> options;
         int selectedIndex = 0;
         std::function<void(int)> onSelect;
-        float scrollOffset = 0.0f;
+        int scrollOffset = -1;
     };
+
+    // Call before rendering page controls so open popups capture clicks/wheel cleanly
+    static bool HandleActiveDropdownInput(
+        float viewportW,
+        float viewportH,
+        UiInputState& input,
+        int wheelDelta = 0);
+
+    static void ClearActiveDropdown();
 
     static void DrawOpenDropdownPopup(
         ID2D1RenderTarget* rt,

@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace byteon {
@@ -28,6 +29,7 @@ struct ProcessGroup {
     double totalIoReadBytesPerSec = 0.0;
     double totalIoWriteBytesPerSec = 0.0;
     uint32_t totalThreads = 0;
+    uint32_t totalNetConnections = 0;
     std::vector<ProcessEntry> members;
 };
 
@@ -50,6 +52,8 @@ public:
         uint32_t& killedOut,
         uint32_t& failedOut,
         std::wstring& summaryOut);
+    static bool SetProcessPriorityByPid(uint32_t pid, uint32_t priorityClass, std::wstring& errOut);
+    static bool SuspendOrResumeProcessByPid(uint32_t pid, bool suspend, std::wstring& errOut);
 
 private:
     struct PrevCounters {
@@ -60,6 +64,7 @@ private:
     };
 
     std::unordered_map<uint32_t, PrevCounters> prev_;
+    std::unordered_set<uint32_t> accessDeniedPids_;
     int64_t lastQpc_ = 0;
     int64_t qpcFreq_ = 1;
     uint32_t logicalCores_ = 1;

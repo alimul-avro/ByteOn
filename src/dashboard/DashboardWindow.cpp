@@ -166,12 +166,15 @@ void DashboardWindow::Render() {
     if (state_.activePage != lastRenderedPage_) {
         scrollY_ = 0.0f;
         input_.openDropdownId = 0;
+        UiToolkit::ClearActiveDropdown();
         input_.focusedTextId = 0;
         lastRenderedPage_ = state_.activePage;
         if (onPageStateChanged_) onPageStateChanged_(IsVisible(), state_.activePage);
     }
 
     input_.consumed = false;
+    // Process any open dropdown popup click BEFORE page controls so clicks inside popup never bleed through!
+    UiToolkit::HandleActiveDropdownInput(viewW, viewH, input_, 0);
 
     rt_->BeginDraw();
     rt_->Clear(ToD2D(th.palette.background));
@@ -281,11 +284,11 @@ void DashboardWindow::Render() {
     }
 
     // 3. SCROLLABLE CONTENT REGION
-    D2D1_RECT_F contentRect = D2D1::RectF(sidebarW + 1, headerH + 1, viewW, viewH);
+    const float bottomActionH = state_.hasPendingSettings ? 54.0f : 0.0f;
+    D2D1_RECT_F contentRect = D2D1::RectF(sidebarW + 1, headerH + 1, viewW, viewH - bottomActionH);
     const float contentViewportH = std::max(100.0f, contentRect.bottom - contentRect.top);
     rt_->PushAxisAlignedClip(contentRect, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
 
-    // If dropdown is open, pre-consume clicks inside popup? No, dropdown overlay draws last, so let pages draw first.
     const float totalContentH = DashboardPages::RenderActivePage(rt_.Get(), contentRect, scrollY_, state_, input_);
     rt_->PopAxisAlignedClip();
 
@@ -300,6 +303,28 @@ void DashboardWindow::Render() {
         br->SetColor(ToD2D(th.palette.border.WithOpacity(0.85f)));
         rt_->FillRoundedRectangle(D2D1::RoundedRect(
             D2D1::RectF(viewW - 8.0f, thumbY, viewW - 3.0f, thumbY + thumbH), 2.5f, 2.5f), br.Get());
+    }
+
+    // Sticky Pending Settings Action Bar (Apply / Discard / Restore Defaults)
+    if (state_.hasPendingSettings) {
+        D2D1_RECT_F barRc = D2D1::RectF(sidebarW + 12.0f, viewH - 50.0f, viewW - 12.0f, viewH - 6.0f);
+        UiToolkit::DrawCard(rt_.Get(), barRc, th, false, true);
+        UiToolkit::DrawLabel(rt_.Get(),
+            L"Unapplied changes staged — previewing live. Click Apply to take effect.",
+            D2D1::RectF(barRc.left + 16.0f, barRc.top + 4.0f, barRc.right - 344.0f, barRc.bottom - 4.0f),
+            th.palette.foreground, ds, 9.0f, 600);
+        if (UiToolkit::DrawButton(rt_.Get(), D2D1::RectF(barRc.right - 336.0f, barRc.top + 7.0f, barRc.right - 216.0f, barRc.bottom - 7.0f),
+                L"Restore Defaults", th, state_.config->typography, input_, false, false, false, 8.5f)) {
+            if (state_.onRestoreDefaultSettings) state_.onRestoreDefaultSettings();
+        }
+        if (UiToolkit::DrawButton(rt_.Get(), D2D1::RectF(barRc.right - 208.0f, barRc.top + 7.0f, barRc.right - 122.0f, barRc.bottom - 7.0f),
+                L"Discard", th, state_.config->typography, input_, false, false, true, 8.5f)) {
+            if (state_.onDiscardSettings) state_.onDiscardSettings();
+        }
+        if (UiToolkit::DrawButton(rt_.Get(), D2D1::RectF(barRc.right - 114.0f, barRc.top + 7.0f, barRc.right - 12.0f, barRc.bottom - 7.0f),
+                L"Apply", th, state_.config->typography, input_, true, false, false, 8.8f)) {
+            if (state_.onApplySettings) state_.onApplySettings();
+        }
     }
 
     // 4. TOP-MOST POPUP OVERLAY (Collapsed Sidebar Tooltip & Dropdowns)
@@ -468,6 +493,14 @@ LRESULT DashboardWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
 
     case WM_MOUSEWHEEL: {
         short delta = GET_WHEEL_DELTA_WPARAM(wParam);
+        RECT cRc{};
+        GetClientRect(hwnd_, &cRc);
+        const float viewW = static_cast<float>(std::max<LONG>(1, cRc.right - cRc.left)) / dpiScale;
+        const float viewH = static_cast<float>(std::max<LONG>(1, cRc.bottom - cRc.top)) / dpiScale;
+        if (UiToolkit::HandleActiveDropdownInput(viewW, viewH, input_, delta)) {
+            Invalidate();
+            return 0;
+        }
         scrollY_ = std::clamp(scrollY_ - static_cast<float>(delta) * 0.45f, 0.0f, maxScrollY_);
         Invalidate();
         return 0;

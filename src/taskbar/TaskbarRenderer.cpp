@@ -7,11 +7,14 @@
 
 #include <wrl/client.h>
 #include <algorithm>
+#include <array>
 #include <cstdio>
 
 namespace byteon {
 
 namespace {
+
+constexpr size_t kTaskbarHistMax = 32;
 
 struct ModuleTextContent {
     std::wstring label;
@@ -19,7 +22,8 @@ struct ModuleTextContent {
     std::wstring line2;
     float progress01 = 0.0f;
     ColorRGBA metricColor;
-    std::vector<float> history;
+    std::array<float, kTaskbarHistMax> historyBuf{};
+    size_t historyCount = 0;
     float historyMax = 100.0f;
     bool chargingFlag = false;
 };
@@ -66,7 +70,7 @@ ModuleTextContent BuildModuleContent(
     switch (mod.kind) {
     case MetricKind::Cpu: {
         out.progress01 = static_cast<float>(std::clamp(snap.cpu.utilizationPct / 100.0, 0.0, 1.0));
-        out.history = snap.history.cpuPct.ToVector(30);
+        out.historyCount = snap.history.cpuPct.CopyRecent(out.historyBuf.data(), 30);
         out.historyMax = 100.0f;
         if (iconPercent || minimal) {
             out.line1 = FormatPercent(snap.cpu.utilizationPct, 0);
@@ -85,7 +89,7 @@ ModuleTextContent BuildModuleContent(
     }
     case MetricKind::Ram: {
         out.progress01 = static_cast<float>(std::clamp(snap.memory.utilizationPct / 100.0, 0.0, 1.0));
-        out.history = snap.history.ramPct.ToVector(30);
+        out.historyCount = snap.history.ramPct.CopyRecent(out.historyBuf.data(), 30);
         out.historyMax = 100.0f;
         if (iconPercent) {
             out.line1 = FormatPercent(snap.memory.utilizationPct, 0);
@@ -110,7 +114,7 @@ ModuleTextContent BuildModuleContent(
         const auto* g = snap.gpu.Primary();
         const double pct = g ? g->utilizationPct : 0.0;
         out.progress01 = static_cast<float>(std::clamp(pct / 100.0, 0.0, 1.0));
-        out.history = snap.history.gpuPct.ToVector(30);
+        out.historyCount = snap.history.gpuPct.CopyRecent(out.historyBuf.data(), 30);
         out.historyMax = 100.0f;
         if (iconPercent || minimal) {
             out.line1 = FormatPercent(pct, 0);
@@ -126,9 +130,9 @@ ModuleTextContent BuildModuleContent(
         break;
     }
     case MetricKind::Network: {
-        out.history = snap.history.netDownKbps.ToVector(30);
+        out.historyCount = snap.history.netDownKbps.CopyRecent(out.historyBuf.data(), 30);
         float maxKbps = 64.0f;
-        for (float v : out.history) maxKbps = std::max(maxKbps, v * 1.15f);
+        for (size_t hi = 0; hi < out.historyCount; ++hi) maxKbps = std::max(maxKbps, out.historyBuf[hi] * 1.15f);
         out.historyMax = maxKbps;
         out.progress01 = std::clamp(static_cast<float>(snap.network.downBytesPerSec / 1024.0) / maxKbps, 0.0f, 1.0f);
 
@@ -161,7 +165,7 @@ ModuleTextContent BuildModuleContent(
     }
     case MetricKind::Battery: {
         out.progress01 = static_cast<float>(std::clamp(snap.battery.percentage / 100.0, 0.0, 1.0));
-        out.history = snap.history.batteryPct.ToVector(30);
+        out.historyCount = snap.history.batteryPct.CopyRecent(out.historyBuf.data(), 30);
         out.historyMax = 100.0f;
         out.chargingFlag = (snap.battery.state == BatteryChargeState::Charging);
         if (snap.battery.percentage <= 20.0 && !snap.battery.acOnline) {
@@ -180,9 +184,9 @@ ModuleTextContent BuildModuleContent(
         break;
     }
     case MetricKind::Power: {
-        out.history = snap.history.totalPowerW.ToVector(30);
+        out.historyCount = snap.history.totalPowerW.CopyRecent(out.historyBuf.data(), 30);
         float maxW = 25.0f;
-        for (float v : out.history) maxW = std::max(maxW, v * 1.25f);
+        for (size_t hi = 0; hi < out.historyCount; ++hi) maxW = std::max(maxW, out.historyBuf[hi] * 1.25f);
         out.historyMax = maxW;
         out.progress01 = snap.power.totalSystemWatts
             ? std::clamp(static_cast<float>(*snap.power.totalSystemWatts) / maxW, 0.0f, 1.0f)
@@ -220,7 +224,7 @@ ModuleTextContent BuildModuleContent(
     case MetricKind::Storage:
     default: {
         out.progress01 = static_cast<float>(std::clamp(snap.storage.activeTimePct / 100.0, 0.0, 1.0));
-        out.history = snap.history.diskActivePct.ToVector(30);
+        out.historyCount = snap.history.diskActivePct.CopyRecent(out.historyBuf.data(), 30);
         out.historyMax = 100.0f;
         if (iconPercent || minimal) {
             out.line1 = FormatPercent(snap.storage.activeTimePct, 0);
@@ -502,7 +506,7 @@ TaskbarLayoutMetrics TaskbarRenderer::Render(
             netUpCol = netUpCol.WithOpacity(itemOpacity);
 
             // Backdrop fill / bar chart variations behind numbers (0px extra horizontal width)
-            if (effGraph == TaskbarGraphStyle::BackdropGraph && !cm.content.history.empty()) {
+            if (effGraph == TaskbarGraphStyle::BackdropGraph && cm.content.historyCount > 0) {
                 D2D1_RECT_F bgRc = D2D1::RectF(modRect.left + 2.0f, modRect.top + 3.0f, modRect.right - 2.0f, modRect.bottom - 2.0f);
                 GraphRenderConfig bgCfg = cfg.graphs;
                 bgCfg.style = GraphVisualStyle::Area;
@@ -514,8 +518,9 @@ TaskbarLayoutMetrics TaskbarRenderer::Render(
                     bgCfg.smoothCurves = false;
                     bgCfg.gradientFill = false;
                 }
-                GraphRenderer::Draw(rt, bgRc, {{cm.content.history, iconCol}}, 0.0f, cm.content.historyMax, bgCfg, theme, true);
-            } else if (effGraph == TaskbarGraphStyle::BackdropBars && !cm.content.history.empty()) {
+                std::vector<float> vals(cm.content.historyBuf.begin(), cm.content.historyBuf.begin() + cm.content.historyCount);
+                GraphRenderer::Draw(rt, bgRc, {{std::move(vals), iconCol}}, 0.0f, cm.content.historyMax, bgCfg, theme, true);
+            } else if (effGraph == TaskbarGraphStyle::BackdropBars && cm.content.historyCount > 0) {
                 const float bgLeft = (showIcons && layout != TaskbarLayoutType::IconOnly)
                     ? (modRect.left + iconSize + 9.0f) : (modRect.left + 3.0f);
                 const float bgRight = std::max(bgLeft + 10.0f, modRect.right - 3.0f);
@@ -526,14 +531,14 @@ TaskbarLayoutMetrics TaskbarRenderer::Render(
                 const float barBottom = modRect.bottom - 1.5f;
                 const float maxBarH = std::max(5.0f, modH * 0.46f);
 
-                const size_t nHist = cm.content.history.size();
-                std::vector<float> win(kBars, 0.0f);
-                float minV = cm.content.history.front();
-                float maxV = cm.content.history.front();
+                const size_t nHist = cm.content.historyCount;
+                std::array<float, 16> win{};
+                float minV = cm.content.historyBuf[0];
+                float maxV = cm.content.historyBuf[0];
                 size_t maxIdx = 0;
                 for (size_t bi = 0; bi < kBars; ++bi) {
                     size_t histIdx = (nHist >= kBars) ? (nHist - kBars + bi) : (bi * nHist / kBars);
-                    float v = std::max(0.0f, cm.content.history[histIdx]);
+                    float v = std::max(0.0f, cm.content.historyBuf[histIdx]);
                     win[bi] = v;
                     if (bi == 0 || v < minV) minV = v;
                     if (bi == 0 || v > maxV) {
@@ -673,13 +678,13 @@ TaskbarLayoutMetrics TaskbarRenderer::Render(
                         const float barW = std::max(2.0f, (availW - gapPx * (barCount - 1)) / static_cast<float>(barCount));
                         const float maxBarH = std::max(4.0f, (gRect.bottom - gRect.top) - 4.0f);
                         const float hMax = std::max(0.01f, cm.content.historyMax);
-                        const size_t nHist = cm.content.history.size();
+                        const size_t nHist = cm.content.historyCount;
                         for (size_t bi = 0; bi < barCount; ++bi) {
                             float valNorm = 0.05f;
                             if (nHist > 0) {
                                 size_t histIdx = (nHist >= barCount) ? (nHist - barCount + bi)
                                                                      : (bi * nHist / barCount);
-                                valNorm = std::clamp(cm.content.history[histIdx] / hMax, 0.0f, 1.0f);
+                                valNorm = std::clamp(cm.content.historyBuf[histIdx] / hMax, 0.0f, 1.0f);
                             }
                             const float bx = gRect.left + innerPad + static_cast<float>(bi) * (barW + gapPx);
                             br->SetColor(ToD2D(theme.palette.border.WithOpacity(0.24f)));
@@ -702,7 +707,8 @@ TaskbarLayoutMetrics TaskbarRenderer::Render(
                             miniCfg.smoothCurves = false;
                             miniCfg.gradientFill = false;
                         }
-                        GraphRenderer::Draw(rt, gRect, {{cm.content.history, iconCol}}, 0.0f, cm.content.historyMax, miniCfg, theme, true);
+                        std::vector<float> vals(cm.content.historyBuf.begin(), cm.content.historyBuf.begin() + cm.content.historyCount);
+                        GraphRenderer::Draw(rt, gRect, {{std::move(vals), iconCol}}, 0.0f, cm.content.historyMax, miniCfg, theme, true);
                     }
                 }
 
@@ -741,6 +747,55 @@ TaskbarLayoutMetrics TaskbarRenderer::Render(
     }
 
     return metrics;
+}
+
+uint64_t TaskbarRenderer::ComputeRenderSignature(
+    float heightDip,
+    const SystemSnapshot& snap,
+    const AppConfig& cfg,
+    const ThemeDefinition& theme,
+    const HoverEngine* hoverEngine) {
+    uint64_t h = 14695981039346656037ULL;
+    auto mix = [&](uint64_t v) {
+        h ^= v;
+        h *= 1099511628211ULL;
+    };
+    auto mixStr = [&](const std::wstring& s) {
+        for (wchar_t c : s) mix(static_cast<uint64_t>(c));
+        mix(0xFF01ULL);
+    };
+    for (char c : theme.id) mix(static_cast<uint64_t>(c));
+    mix(theme.style.isDark ? 1ULL : 0ULL);
+    mix(static_cast<uint64_t>(std::round(heightDip * 10.0f)));
+    mix(static_cast<uint64_t>(cfg.taskbar.layout));
+    mix(static_cast<uint64_t>(cfg.taskbar.surfaceStyle));
+    mix(static_cast<uint64_t>(cfg.taskbar.colorMode));
+    mix(static_cast<uint64_t>(cfg.taskbar.graphStyle));
+    mix(static_cast<uint64_t>(cfg.taskbar.separator));
+    mix(static_cast<uint64_t>(cfg.taskbar.alignment));
+    mix(static_cast<uint64_t>(cfg.taskbar.spacingPx));
+    mix(static_cast<uint64_t>(cfg.taskbar.paddingPx));
+    mix((cfg.taskbar.showIcons ? 1ULL : 0ULL) | (cfg.taskbar.showLabels ? 2ULL : 0ULL) |
+        (cfg.taskbar.showMiniGraph ? 4ULL : 0ULL) | (cfg.monitoring.lowEndMode ? 8ULL : 0ULL) |
+        (snap.alertActive ? 16ULL : 0ULL));
+
+    const auto mods = ActiveModules(cfg.taskbar, snap);
+    mix(mods.size());
+    for (const auto& m : mods) {
+        mix(static_cast<uint64_t>(m.kind));
+        auto content = BuildModuleContent(m, cfg.taskbar.layout, snap, cfg, theme);
+        mixStr(content.line1);
+        mixStr(content.line2);
+        mix(static_cast<uint64_t>(content.progress01 * 255.0f));
+        mix(content.chargingFlag ? 1ULL : 0ULL);
+        for (size_t hi = 0; hi < content.historyCount; ++hi) {
+            mix(static_cast<uint64_t>(content.historyBuf[hi] * 10.0f));
+        }
+        if (hoverEngine) {
+            mix(static_cast<uint64_t>(hoverEngine->ProgressFor(m.kind) * 255.0f));
+        }
+    }
+    return h;
 }
 
 } // namespace byteon

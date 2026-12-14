@@ -49,6 +49,17 @@ public:
         return out;
     }
 
+    // Zero-allocation copy of up to maxSamples most recent items (oldest-to-newest)
+    size_t CopyRecent(T* dst, size_t maxSamples) const {
+        if (!dst || maxSamples == 0) return 0;
+        const size_t n = std::min(count_, maxSamples);
+        const size_t skip = count_ - n;
+        for (size_t i = 0; i < n; ++i) {
+            dst[i] = At(skip + i);
+        }
+        return n;
+    }
+
 private:
     std::array<T, Capacity> data_{};
     size_t head_ = 0;

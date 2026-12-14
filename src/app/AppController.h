@@ -8,6 +8,9 @@
 #include "../taskbar/TaskbarMonitorWindow.h"
 #include "../theme/ThemeEngine.h"
 #include "../tray/TrayIconManager.h"
+#include "../tray/TrayPopoverWindow.h"
+#include "../monitoring/TelemetryRecorder.h"
+#include <mutex>
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -33,8 +36,14 @@ private:
 
     void OnNewSnapshot();
     void OnConfigChanged(bool saveNow = true);
-    void ApplyProfile(const std::string& profileId);
-    void ApplyPreset(const std::string& presetId);
+    void MarkDraftChanged();
+    void ApplySettings();
+    void DiscardSettings();
+    void RestoreDefaultSettings();
+    void ToggleBenchmarkRecording();
+    void SyncHotkeys();
+    void ApplyProfile(const std::string& profileId, bool commitImmediately = true);
+    void ApplyPreset(const std::string& presetId, bool commitImmediately = true);
     void ResetDefaults();
     void ExportDiagnostics();
     void HandleModuleAction(ModuleClickAction action, MetricKind metric);
@@ -42,6 +51,7 @@ private:
     void HandleTrayCommand(UINT cmd);
 
     ThemeDefinition ResolveMainTheme() const;
+    ThemeDefinition ResolveThemeFor(const AppConfig& cfg) const;
     ThemeDefinition ResolveFloatingTheme(const ThemeDefinition& mainTheme) const;
 
     HINSTANCE hInst_ = nullptr;
@@ -52,15 +62,22 @@ private:
     std::filesystem::path configPath_;
 
     AppConfig config_;
+    AppConfig draftConfig_;
     ThemeEngine themeEngine_;
     ProfileManager profileManager_;
     MonitoringEngine monitoring_;
+    TelemetryRecorder recorder_;
     uint64_t subToken_ = 0;
 
     TaskbarMonitorWindow taskbarWnd_;
     FloatingMonitorWindow floatingWnd_;
     DashboardWindow dashboardWnd_;
     TrayIconManager trayIcon_;
+    TrayPopoverWindow popoverWnd_;
+    bool hotkeysRegistered_ = false;
+    std::mutex alertMutex_;
+    std::wstring pendingAlertTitle_;
+    std::wstring pendingAlertBody_;
 
     bool shuttingDown_ = false;
     static constexpr UINT WM_BYTEON_SNAPSHOT = WM_APP + 10;

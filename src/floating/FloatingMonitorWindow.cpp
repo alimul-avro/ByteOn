@@ -7,6 +7,7 @@
 #include <windowsx.h>
 #include <wrl/client.h>
 #include <algorithm>
+#include <array>
 #include <cstdio>
 
 namespace byteon {
@@ -79,6 +80,13 @@ void FloatingMonitorWindow::UpdateState(
     theme_ = resolvedTheme;
 
     if (!hwnd_ || !cfg_) return;
+    if (cfg_->floating.clickThrough != lastClickThrough_) {
+        lastClickThrough_ = cfg_->floating.clickThrough;
+        LONG_PTR ex = GetWindowLongPtrW(hwnd_, GWL_EXSTYLE);
+        if (lastClickThrough_) ex |= WS_EX_TRANSPARENT;
+        else ex &= ~WS_EX_TRANSPARENT;
+        SetWindowLongPtrW(hwnd_, GWL_EXSTYLE, ex);
+    }
     if (!cfg_->floating.enabled) {
         ShowWindow(hwnd_, SW_HIDE);
         tooltip_.Hide();
@@ -170,7 +178,8 @@ void FloatingMonitorWindow::Render() {
 
         ColorRGBA col = theme_.palette.accent;
         std::wstring valStr;
-        std::vector<float> hist;
+        std::array<float, 36> histBuf{};
+        size_t histCount = 0;
         float histMax = 100.0f;
         bool batChg = false;
         float prog01 = 0.0f;
@@ -180,13 +189,13 @@ void FloatingMonitorWindow::Render() {
             col = theme_.palette.cpuGraph;
             valStr = FormatPercent(s.cpu.utilizationPct, 1);
             if (s.cpu.temperatureC) valStr += L" · " + FormatTempC(*s.cpu.temperatureC);
-            hist = s.history.cpuPct.ToVector(35);
+            histCount = s.history.cpuPct.CopyRecent(histBuf.data(), 35);
             prog01 = static_cast<float>(s.cpu.utilizationPct / 100.0);
             break;
         case MetricKind::Ram:
             col = theme_.palette.ramGraph;
             valStr = FormatPercent(s.memory.utilizationPct, 0) + L" · " + FormatBytes(s.memory.usedBytes, 1);
-            hist = s.history.ramPct.ToVector(35);
+            histCount = s.history.ramPct.CopyRecent(histBuf.data(), 35);
             prog01 = static_cast<float>(s.memory.utilizationPct / 100.0);
             break;
         case MetricKind::Gpu:
@@ -195,37 +204,37 @@ void FloatingMonitorWindow::Render() {
                 valStr = FormatPercent(g->utilizationPct, 0);
                 if (g->temperatureC) valStr += L" · " + FormatTempC(*g->temperatureC);
             } else valStr = L"N/A";
-            hist = s.history.gpuPct.ToVector(35);
+            histCount = s.history.gpuPct.CopyRecent(histBuf.data(), 35);
             prog01 = s.gpu.Primary() ? static_cast<float>(s.gpu.Primary()->utilizationPct / 100.0) : 0.0f;
             break;
         case MetricKind::Network:
             col = theme_.palette.netDownGraph;
             valStr = L"↓" + FormatSpeed(s.network.downBytesPerSec, true) + L" ↑" + FormatSpeed(s.network.upBytesPerSec, true);
-            hist = s.history.netDownKbps.ToVector(35);
+            histCount = s.history.netDownKbps.CopyRecent(histBuf.data(), 35);
             histMax = 64.0f;
-            for (float v : hist) histMax = std::max(histMax, v * 1.15f);
+            for (size_t hi = 0; hi < histCount; ++hi) histMax = std::max(histMax, histBuf[hi] * 1.15f);
             break;
         case MetricKind::Battery:
             col = theme_.palette.batteryGraph;
             valStr = FormatPercent(s.battery.percentage, 0) + (s.battery.acOnline ? L" AC" : L"");
             batChg = (s.battery.state == BatteryChargeState::Charging);
-            hist = s.history.batteryPct.ToVector(35);
+            histCount = s.history.batteryPct.CopyRecent(histBuf.data(), 35);
             prog01 = static_cast<float>(s.battery.percentage / 100.0);
             break;
         case MetricKind::Power:
             col = theme_.palette.statusWarn;
             valStr = s.power.totalSystemWatts ? FormatWatts(*s.power.totalSystemWatts, 1) : L"N/A";
             if (s.power.cpuPackageWatts) valStr += L" · CPU " + FormatWatts(*s.power.cpuPackageWatts, 1);
-            hist = s.history.totalPowerW.ToVector(35);
+            histCount = s.history.totalPowerW.CopyRecent(histBuf.data(), 35);
             histMax = 25.0f;
-            for (float v : hist) histMax = std::max(histMax, v * 1.25f);
+            for (size_t hi = 0; hi < histCount; ++hi) histMax = std::max(histMax, histBuf[hi] * 1.25f);
             prog01 = s.power.totalSystemWatts ? std::clamp(static_cast<float>(*s.power.totalSystemWatts) / histMax, 0.0f, 1.0f) : 0.0f;
             break;
         case MetricKind::Storage:
         default:
             col = theme_.palette.storageGraph;
             valStr = FormatPercent(s.storage.activeTimePct, 0) + L" · " + FormatSpeed(s.storage.readBytesPerSec + s.storage.writeBytesPerSec, true);
-            hist = s.history.diskActivePct.ToVector(35);
+            histCount = s.history.diskActivePct.CopyRecent(histBuf.data(), 35);
             prog01 = static_cast<float>(s.storage.activeTimePct / 100.0);
             break;
         }
@@ -261,7 +270,12 @@ void FloatingMonitorWindow::Render() {
             GraphRenderConfig gc = cfg_->graphs;
             gc.style = GraphVisualStyle::Mini;
             gc.showGrid = false;
-            GraphRenderer::Draw(rt, gRc, {{hist, col}}, 0.0f, histMax, gc, theme_, true);
+            if (cfg_->monitoring.lowEndMode) {
+                gc.smoothCurves = false;
+                gc.gradientFill = false;
+            }
+            std::vector<float> hist(histBuf.begin(), histBuf.begin() + histCount);
+            GraphRenderer::Draw(rt, gRc, {{std::move(hist), col}}, 0.0f, histMax, gc, theme_, true);
         }
 
         y += rowH;
@@ -388,8 +402,13 @@ LRESULT FloatingMonitorWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lPa
         auto hit = HitTestModule(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));
         if (hit != hoverEngine_.GetHovered()) {
             hoverEngine_.SetHovered(hit);
-            lastAnimTick_ = GetTickCount64();
-            SetTimer(hwnd_, kAnimTimerId, 16, nullptr);
+            if (cfg_ && (cfg_->monitoring.lowEndMode || !cfg_->animations.enabled)) {
+                hoverEngine_.Step(1.0f, cfg_->animations);
+                Render();
+            } else {
+                lastAnimTick_ = GetTickCount64();
+                SetTimer(hwnd_, kAnimTimerId, 16, nullptr);
+            }
             if (hit) {
                 RECT rc{};
                 GetWindowRect(hwnd_, &rc);
@@ -436,8 +455,13 @@ LRESULT FloatingMonitorWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lPa
         mouseTracking_ = false;
         hoverEngine_.SetHovered(std::nullopt);
         tooltip_.Hide();
-        lastAnimTick_ = GetTickCount64();
-        SetTimer(hwnd_, kAnimTimerId, 16, nullptr);
+        if (cfg_ && (cfg_->monitoring.lowEndMode || !cfg_->animations.enabled)) {
+            hoverEngine_.Step(1.0f, cfg_->animations);
+            Render();
+        } else {
+            lastAnimTick_ = GetTickCount64();
+            SetTimer(hwnd_, kAnimTimerId, 16, nullptr);
+        }
         return 0;
     }
 

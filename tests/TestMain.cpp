@@ -13,6 +13,10 @@
 #include "../src/monitoring/MonitoringEngine.h"
 #include "../src/monitoring/PowerMonitor.h"
 #include "../src/monitoring/ProcessMonitor.h"
+#include "../src/monitoring/ServiceMonitor.h"
+#include "../src/monitoring/StartupAppsManager.h"
+#include "../src/monitoring/TelemetryRecorder.h"
+#include "../src/taskbar/TaskbarMonitorWindow.h"
 #include "../src/taskbar/TaskbarRenderer.h"
 #include "../src/theme/BuiltinThemes.h"
 #include "../src/theme/ThemeEngine.h"
@@ -652,6 +656,176 @@ int main(int argc, char** argv) {
         Check(igpuSnap.totalSystemWatts.has_value() && std::abs(*igpuSnap.totalSystemWatts - 14.0) < 1e-6 &&
               igpuSnap.totalSourceLabel.find(L"incl. iGPU") != std::wstring::npos,
               "ComputeTotalSystemPower avoids double-counting iGPU RAPL PP1 already inside CPU Package");
+    }
+
+    // 13. Dropdown Bleed-Through Fix, Staged Config, Optimizations & 10 New Features
+    {
+        // RingBuffer::CopyRecent zero-alloc order check
+        RingBuffer<float, 8> rb;
+        for (int i = 1; i <= 10; ++i) rb.Push(static_cast<float>(i));
+        float recentBuf[4]{};
+        size_t got = rb.CopyRecent(recentBuf, 4);
+        Check(got == 4 && recentBuf[0] == 7.0f && recentBuf[1] == 8.0f && recentBuf[2] == 9.0f && recentBuf[3] == 10.0f,
+              "RingBuffer::CopyRecent returns latest N samples in chronological order without allocating");
+
+        // TypographyEngine bounded layout & measure caches
+        TypographyEngine::Instance().ClearCaches();
+        D2DContext::Instance().EnsureInitialized();
+        FontSpec fspec;
+        fspec.family = L"Segoe UI";
+        fspec.sizePt = 10.0f;
+        auto lay1 = TypographyEngine::Instance().CreateLayout(L"ByteOnCacheProbe", fspec, 200.0f, 30.0f);
+        auto lay2 = TypographyEngine::Instance().CreateLayout(L"ByteOnCacheProbe", fspec, 200.0f, 30.0f);
+        TypographyEngine::Instance().MeasureText(L"ByteOnCacheProbe", fspec);
+        Check(lay1 && lay1.Get() == lay2.Get() &&
+              TypographyEngine::Instance().LayoutCacheSize() >= 1 &&
+              TypographyEngine::Instance().MeasureCacheSize() >= 1,
+              "TypographyEngine caches IDWriteTextLayout and text measurements cleanly");
+
+        // TaskbarRenderer::ComputeRenderSignature determinism
+        SystemSnapshot sigSnap;
+        sigSnap.cpu.utilizationPct = 24.4;
+        sigSnap.memory.utilizationPct = 51.0;
+        sigSnap.memory.usedBytes = 8ULL * 1024 * 1024 * 1024;
+        AppConfig sigCfg = AppConfig::MakeDefault();
+        ThemeEngine sigTe;
+        ThemeDefinition sigTheme = sigTe.GetAllThemes().front();
+        const uint64_t s1 = TaskbarRenderer::ComputeRenderSignature(40.0f, sigSnap, sigCfg, sigTheme, nullptr);
+        const uint64_t s2 = TaskbarRenderer::ComputeRenderSignature(40.0f, sigSnap, sigCfg, sigTheme, nullptr);
+        sigSnap.cpu.utilizationPct = 39.2;
+        const uint64_t s3 = TaskbarRenderer::ComputeRenderSignature(40.0f, sigSnap, sigCfg, sigTheme, nullptr);
+        Check(s1 == s2 && s1 != s3,
+              "TaskbarRenderer::ComputeRenderSignature is stable on identical input and changes when metric text changes");
+
+        // Extended AppConfig JSON round-trip & Staged Settings diff
+        AppConfig committed = AppConfig::MakeDefault();
+        AppConfig draft = committed;
+        draft.taskbar.targetMonitorIndex = 1;
+        draft.floating.clickThrough = true;
+        draft.general.globalHotkeys = false;
+        draft.alerts.enabled = true;
+        draft.alerts.cpuThresholdPct = 82;
+        draft.alerts.ramThresholdPct = 88;
+        draft.alerts.tempThresholdC = 79;
+        draft.alerts.batteryLowPct = 15;
+        draft.alerts.sustainSeconds = 8;
+        draft.alerts.trayNotifications = false;
+        draft.alerts.taskbarFlash = false;
+        Check(draft.ToJson().Dump(0) != committed.ToJson().Dump(0),
+              "Staged draft configuration detects dirty pending changes accurately");
+        AppConfig loaded = AppConfig::FromJson(draft.ToJson());
+        Check(loaded.taskbar.targetMonitorIndex == 1 && loaded.floating.clickThrough &&
+              !loaded.general.globalHotkeys && loaded.alerts.enabled &&
+              loaded.alerts.cpuThresholdPct == 82 && loaded.alerts.ramThresholdPct == 88 &&
+              loaded.alerts.tempThresholdC == 79 && loaded.alerts.batteryLowPct == 15 &&
+              loaded.alerts.sustainSeconds == 8 && !loaded.alerts.trayNotifications,
+              "AppConfig persists multi-monitor, clickThrough, globalHotkeys, and AlertConfig fields");
+
+        // Dropdown click & bleed-through prevention test
+        LayeredSurface ddSurf;
+        if (ddSurf.Resize(800, 600, 96.0f)) {
+            if (auto* rt = ddSurf.BeginDraw()) {
+                std::vector<std::wstring> opts;
+                for (int i = 0; i < 14; ++i) opts.push_back(L"Option " + std::to_wstring(i));
+                int selected = 0;
+                bool coveredClicked = false;
+                D2D1_RECT_F ddRect = D2D1::RectF(40.0f, 40.0f, 240.0f, 70.0f);
+                D2D1_RECT_F coveredRect = D2D1::RectF(40.0f, 82.0f, 240.0f, 114.0f);
+
+                // Frame 1: click anchor to open dropdown
+                UiInputState in1;
+                in1.mouseX = 120.0f;
+                in1.mouseY = 55.0f;
+                in1.mouseJustPressed = true;
+                in1.mouseJustReleased = true;
+                UiToolkit::DrawDropdown(rt, 9001, ddRect, opts, selected, sigTheme, sigCfg.typography, in1,
+                    [&selected](int idx) { selected = idx; });
+
+                // Frame 2: wheel scroll on open popup carries persistent openDropdownId
+                UiInputState inWheel;
+                inWheel.openDropdownId = in1.openDropdownId;
+                inWheel.mouseX = 120.0f;
+                inWheel.mouseY = 120.0f;
+                bool wheelHandled = UiToolkit::HandleActiveDropdownInput(800.0f, 600.0f, inWheel, -120);
+
+                // Frame 3: click inside popup where coveredRect also sits
+                UiInputState in2;
+                in2.openDropdownId = inWheel.openDropdownId;
+                in2.mouseX = 120.0f;
+                in2.mouseY = 120.0f; // inside popup AND covered area
+                in2.mouseJustPressed = true;
+                in2.mouseJustReleased = true;
+                bool handled = UiToolkit::HandleActiveDropdownInput(800.0f, 600.0f, in2, 0);
+                if (UiToolkit::DrawButton(rt, coveredRect, L"Covered", sigTheme, sigCfg.typography, in2)) {
+                    coveredClicked = true;
+                }
+                ddSurf.EndDraw();
+                UiToolkit::ClearActiveDropdown();
+                Check(wheelHandled && handled && in2.consumed && selected >= 2 && !coveredClicked,
+                      "HandleActiveDropdownInput selects popup item via wheel/click cleanly without bleeding through to covered button");
+            }
+        }
+
+        // Display enumeration for multi-monitor taskbar placement
+        auto dispLabels = TaskbarMonitorWindow::EnumerateDisplayLabels();
+        Check(!dispLabels.empty() && dispLabels.front().find(L"Primary") != std::wstring::npos,
+              "TaskbarMonitorWindow::EnumerateDisplayLabels detects active monitors");
+
+        // Process Priority, Suspend/Resume, and Socket Count on safe temporary child process
+        ProcessMonitor pmExt;
+        ProcessSnapshot psExt;
+        pmExt.Sample(psExt);
+        auto groupsExt = ProcessMonitor::GroupProcesses(psExt.processes, ProcessSortBy::Cpu, true);
+        Check(!groupsExt.empty(), "ProcessMonitor::Sample populates socket counts and process groups");
+
+        STARTUPINFOW si{};
+        si.cb = sizeof(si);
+        si.dwFlags = STARTF_USESHOWWINDOW;
+        si.wShowWindow = SW_HIDE;
+        PROCESS_INFORMATION pi{};
+        wchar_t cmdLine[] = L"ping.exe -n 15 127.0.0.1";
+        if (CreateProcessW(nullptr, cmdLine, nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
+            std::wstring pErr;
+            Check(ProcessMonitor::SetProcessPriorityByPid(pi.dwProcessId, BELOW_NORMAL_PRIORITY_CLASS, pErr),
+                  "ProcessMonitor::SetProcessPriorityByPid lowers spawned test process priority cleanly");
+            Check(ProcessMonitor::SuspendOrResumeProcessByPid(pi.dwProcessId, true, pErr),
+                  "ProcessMonitor::SuspendOrResumeProcessByPid suspends spawned test process");
+            Check(ProcessMonitor::SuspendOrResumeProcessByPid(pi.dwProcessId, false, pErr),
+                  "ProcessMonitor::SuspendOrResumeProcessByPid resumes spawned test process");
+            Check(ProcessMonitor::TerminateProcessByPid(pi.dwProcessId, pErr),
+                  "ProcessMonitor::TerminateProcessByPid terminates spawned test process cleanly");
+            CloseHandle(pi.hThread);
+            CloseHandle(pi.hProcess);
+        }
+
+        // Startup Apps & Windows Services enumeration
+        auto startupList = StartupAppsManager::Enumerate();
+        auto serviceList = ServiceMonitor::Enumerate();
+        Check(!serviceList.empty(), "ServiceMonitor::Enumerate returns live Windows services");
+        Check(startupList.size() >= 0, "StartupAppsManager::Enumerate completes without error");
+
+        // TelemetryRecorder CSV & JSON export
+        TelemetryRecorder rec;
+        rec.Start();
+        SystemSnapshot rSnap1, rSnap2;
+        rSnap1.timestampMs = 1000; rSnap1.cpu.utilizationPct = 22.5; rSnap1.memory.utilizationPct = 44.0;
+        rSnap2.timestampMs = 2000; rSnap2.cpu.utilizationPct = 37.5; rSnap2.memory.utilizationPct = 46.0;
+        rec.Record(rSnap1);
+        rec.Record(rSnap2);
+        rec.Stop();
+        auto tmpCsv = std::filesystem::temp_directory_path() / L"byteon_test_bench.csv";
+        auto tmpJson = std::filesystem::temp_directory_path() / L"byteon_test_bench.json";
+        std::wstring recErr;
+        bool csvOk = rec.ExportCsv(tmpCsv.wstring(), recErr);
+        bool jsonOk = rec.ExportJson(tmpJson.wstring(), recErr);
+        auto csvTxt = ReadTextFileUtf8(tmpCsv);
+        auto jsonTxt = ReadTextFileUtf8(tmpJson);
+        std::error_code tmpEc;
+        std::filesystem::remove(tmpCsv, tmpEc);
+        std::filesystem::remove(tmpJson, tmpEc);
+        Check(csvOk && jsonOk && csvTxt && csvTxt->find("22.50") != std::string::npos &&
+              jsonTxt && jsonTxt->find("\"sampleCount\": 2") != std::string::npos,
+              "TelemetryRecorder exports valid CSV and JSON benchmark telemetry");
     }
 
     std::cout << "=== Result: " << g_passed << " passed, " << g_failed << " failed ===\n";

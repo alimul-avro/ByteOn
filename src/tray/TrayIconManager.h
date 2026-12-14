@@ -27,9 +27,12 @@ public:
         CmdExit = 44006,
         CmdToggleStartWithWindows = 44007,
         CmdToggleStartMinimized = 44008,
+        CmdTogglePopover = 44009,
         CmdProfileBase = 45000,
         CmdThemeBase = 46000
     };
+
+    void ShowBalloonAlert(const std::wstring& title, const std::wstring& message);
 
     TrayIconManager() = default;
     ~TrayIconManager();

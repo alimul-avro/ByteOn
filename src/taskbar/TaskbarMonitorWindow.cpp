@@ -5,11 +5,115 @@
 #include <shellapi.h>
 #include <windowsx.h>
 #include <algorithm>
+#include <mutex>
+#include <unordered_map>
 
 namespace byteon {
 
 namespace {
 constexpr const wchar_t* kTaskbarWndClass = L"ByteOnTaskbarMonitorClass";
+
+struct TaskbarDisplaySlot {
+    HMONITOR hMon = nullptr;
+    HWND trayHwnd = nullptr;
+    RECT trayRect{};
+    bool isPrimary = false;
+    std::wstring label;
+};
+
+std::mutex g_hookMutex;
+std::unordered_map<HWINEVENTHOOK, TaskbarMonitorWindow*> g_fgHooks;
+
+std::vector<TaskbarDisplaySlot> CollectTaskbarDisplays() {
+    std::vector<TaskbarDisplaySlot> slots;
+    auto enumMon = [](HMONITOR hMon, HDC, LPRECT, LPARAM lParam) -> BOOL {
+        auto* out = reinterpret_cast<std::vector<TaskbarDisplaySlot>*>(lParam);
+        MONITORINFOEXW mi{};
+        mi.cbSize = sizeof(mi);
+        if (GetMonitorInfoW(hMon, &mi)) {
+            TaskbarDisplaySlot s;
+            s.hMon = hMon;
+            s.isPrimary = (mi.dwFlags & MONITORINFOF_PRIMARY) != 0;
+            const int w = mi.rcMonitor.right - mi.rcMonitor.left;
+            const int h = mi.rcMonitor.bottom - mi.rcMonitor.top;
+            s.trayRect = RECT{mi.rcMonitor.left, mi.rcMonitor.bottom - 48, mi.rcMonitor.right, mi.rcMonitor.bottom};
+            s.label = (s.isPrimary ? L"Primary Display" : L"Display") +
+                std::wstring(L" (") + std::to_wstring(w) + L"x" + std::to_wstring(h) + L")";
+            out->push_back(std::move(s));
+        }
+        return TRUE;
+    };
+    EnumDisplayMonitors(nullptr, nullptr, enumMon, reinterpret_cast<LPARAM>(&slots));
+    std::stable_sort(slots.begin(), slots.end(), [](const TaskbarDisplaySlot& a, const TaskbarDisplaySlot& b) {
+        if (a.isPrimary != b.isPrimary) return a.isPrimary;
+        return a.trayRect.left < b.trayRect.left;
+    });
+
+    for (size_t i = 0; i < slots.size(); ++i) {
+        if (!slots[i].isPrimary) {
+            slots[i].label = L"Display " + std::to_wstring(i + 1) + L" — " + slots[i].label.substr(slots[i].label.find(L'('));
+        }
+    }
+
+    HWND priTray = FindWindowW(L"Shell_TrayWnd", nullptr);
+    if (priTray) {
+        HMONITOR hm = MonitorFromWindow(priTray, MONITOR_DEFAULTTONEAREST);
+        for (auto& s : slots) {
+            if (s.hMon == hm) {
+                s.trayHwnd = priTray;
+                GetWindowRect(priTray, &s.trayRect);
+            }
+        }
+    }
+
+    auto enumTrayWnd = [](HWND hwnd, LPARAM lParam) -> BOOL {
+        wchar_t cls[64]{};
+        if (GetClassNameW(hwnd, cls, 64) > 0 && wcscmp(cls, L"Shell_SecondaryTrayWnd") == 0) {
+            auto* out = reinterpret_cast<std::vector<TaskbarDisplaySlot>*>(lParam);
+            HMONITOR hm = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+            for (auto& s : *out) {
+                if (s.hMon == hm) {
+                    s.trayHwnd = hwnd;
+                    GetWindowRect(hwnd, &s.trayRect);
+                }
+            }
+        }
+        return TRUE;
+    };
+    EnumWindows(enumTrayWnd, reinterpret_cast<LPARAM>(&slots));
+    return slots;
+}
+}
+
+std::vector<std::wstring> TaskbarMonitorWindow::EnumerateDisplayLabels() {
+    std::vector<std::wstring> labels;
+    auto slots = CollectTaskbarDisplays();
+    for (auto& s : slots) labels.push_back(std::move(s.label));
+    if (labels.empty()) labels.push_back(L"Primary Display");
+    return labels;
+}
+
+void CALLBACK TaskbarMonitorWindow::WinEventProc(
+    HWINEVENTHOOK hook, DWORD /*event*/, HWND /*hwnd*/, LONG /*idObject*/, LONG /*idChild*/, DWORD /*dwEventThread*/, DWORD /*dwmsEventTime*/) {
+    TaskbarMonitorWindow* self = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(g_hookMutex);
+        auto it = g_fgHooks.find(hook);
+        if (it != g_fgHooks.end()) self = it->second;
+    }
+    if (self && self->hwnd_ && IsWindow(self->hwnd_)) {
+        if (self->cfg_.taskbar.enabled && !self->usingEmbedded_) {
+            const bool fs = self->IsFullscreenAppActive();
+            const bool vis = (IsWindowVisible(self->hwnd_) != FALSE);
+            if (fs && vis) {
+                ShowWindow(self->hwnd_, SW_HIDE);
+                self->tooltip_.Hide();
+            } else if (!fs && !vis) {
+                self->lastRenderSig_ = 0;
+                self->RefreshPositionAndRender(true);
+            }
+        }
+    }
 }
 
 TaskbarMonitorWindow::~TaskbarMonitorWindow() {
@@ -36,6 +140,14 @@ bool TaskbarMonitorWindow::Create(HINSTANCE hInst) {
 
 void TaskbarMonitorWindow::Destroy() {
     tooltip_.Destroy();
+    if (fgHook_) {
+        {
+            std::lock_guard<std::mutex> lock(g_hookMutex);
+            g_fgHooks.erase(fgHook_);
+        }
+        UnhookWinEvent(fgHook_);
+        fgHook_ = nullptr;
+    }
     if (hwnd_) {
         KillTimer(hwnd_, kAnimTimerId);
         KillTimer(hwnd_, kZOrderTimerId);
@@ -98,8 +210,16 @@ void TaskbarMonitorWindow::EnsureWindowMode() {
     }
 
     if (hwnd_) {
-        // Periodic lightweight visibility/Z-order guard (handles fullscreen & explorer taskbar Z-order)
-        SetTimer(hwnd_, kZOrderTimerId, 500, nullptr);
+        // Event-driven fullscreen hook + lightweight 3000ms Z-order failsafe guard
+        if (!fgHook_) {
+            fgHook_ = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr,
+                WinEventProc, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+            if (fgHook_) {
+                std::lock_guard<std::mutex> lock(g_hookMutex);
+                g_fgHooks[fgHook_] = this;
+            }
+        }
+        SetTimer(hwnd_, kZOrderTimerId, 3000, nullptr);
         LOG_INFO("TaskbarWnd", usingEmbedded_ ? "Created in EmbeddedChild mode" : "Created in DockedOverlay mode");
     }
 }
@@ -108,17 +228,22 @@ void TaskbarMonitorWindow::UpdateState(
     const std::shared_ptr<const SystemSnapshot>& snap,
     const AppConfig& cfg,
     const ThemeDefinition& theme) {
-    const bool modeChanged = (cfg.taskbar.integrationMode != cfg_.taskbar.integrationMode);
+    const bool modeChanged = (cfg.taskbar.integrationMode != cfg_.taskbar.integrationMode) ||
+                             (cfg.taskbar.targetMonitorIndex != cfg_.taskbar.targetMonitorIndex);
     snapshot_ = snap;
     cfg_ = cfg;
     theme_ = theme;
 
     if (modeChanged) {
+        if (cfg.taskbar.targetMonitorIndex != 0 && cfg.taskbar.integrationMode == TaskbarIntegrationMode::Auto) {
+            // Secondary monitor taskbars always use DockedOverlay cleanly
+        }
+        lastRenderSig_ = 0;
         EnsureWindowMode();
     }
 
     tooltip_.UpdateData(snapshot_, theme_, cfg_.typography, cfg_.tooltip, cfg_.animations);
-    RefreshPositionAndRender(true);
+    RefreshPositionAndRender(modeChanged);
 }
 
 bool TaskbarMonitorWindow::IsFullscreenAppActive() const {
@@ -161,18 +286,25 @@ void TaskbarMonitorWindow::RefreshPositionAndRender(bool forceReposition) {
         return;
     }
 
-    if (!shellTrayWnd_ || !IsWindow(shellTrayWnd_)) {
-        shellTrayWnd_ = FindWindowW(L"Shell_TrayWnd", nullptr);
-        trayNotifyWnd_ = shellTrayWnd_ ? FindWindowExW(shellTrayWnd_, nullptr, L"TrayNotifyWnd", nullptr) : nullptr;
+    auto displays = CollectTaskbarDisplays();
+    HWND activeTray = nullptr;
+    RECT trayRc{};
+    if (!displays.empty()) {
+        size_t idx = std::min<size_t>(static_cast<size_t>(std::max(0, cfg_.taskbar.targetMonitorIndex)), displays.size() - 1);
+        activeTray = displays[idx].trayHwnd;
+        trayRc = displays[idx].trayRect;
     }
+    shellTrayWnd_ = activeTray ? activeTray : FindWindowW(L"Shell_TrayWnd", nullptr);
+    trayNotifyWnd_ = (cfg_.taskbar.targetMonitorIndex == 0 && shellTrayWnd_)
+        ? FindWindowExW(shellTrayWnd_, nullptr, L"TrayNotifyWnd", nullptr) : nullptr;
 
     const UINT dpi = GetDpiForWindowSafe(shellTrayWnd_ ? shellTrayWnd_ : hwnd_);
     const float dpiScale = static_cast<float>(dpi) / 96.0f;
 
-    RECT trayRc{};
-    if (shellTrayWnd_ && GetWindowRect(shellTrayWnd_, &trayRc)) {
-        // Compute available taskbar height
-    } else {
+    if (activeTray && GetWindowRect(activeTray, &trayRc)) {
+        // Compute available taskbar height cleanly
+    } else if (shellTrayWnd_ && GetWindowRect(shellTrayWnd_, &trayRc)) {
+    } else if (displays.empty()) {
         trayRc = RECT{0, 0, GetSystemMetrics(SM_CXSCREEN), static_cast<LONG>(48 * dpiScale)};
     }
     const int taskbarPxH = std::max(28, static_cast<int>(trayRc.bottom - trayRc.top));
@@ -184,9 +316,19 @@ void TaskbarMonitorWindow::RefreshPositionAndRender(bool forceReposition) {
     const int pxW = std::max(32, static_cast<int>(measured.widthDip * dpiScale + 0.5f));
     const int pxH = std::max(24, static_cast<int>(measured.heightDip * dpiScale + 0.5f));
 
-    if (forceReposition || pxW != lastPxW_ || pxH != lastPxH_) {
+    if (forceReposition || pxW != lastPxW_ || pxH != lastPxH_ || dpi != lastDpi_) {
+        lastDpi_ = dpi;
+        lastRenderSig_ = 0;
         UpdatePosition(pxW, pxH);
     }
+
+    // Dirty-check: skip Direct2D rasterization & UpdateLayeredWindow when rendered pixels haven't changed
+    const uint64_t sig = TaskbarRenderer::ComputeRenderSignature(
+        desiredDipH, *snapshot_, cfg_, theme_, &hoverEngine_);
+    if (!forceReposition && sig == lastRenderSig_ && IsWindowVisible(hwnd_)) {
+        return;
+    }
+    lastRenderSig_ = sig;
 
     if (!surface_.Resize(pxW, pxH, static_cast<float>(dpi))) return;
     ID2D1DCRenderTarget* rt = surface_.BeginDraw();
@@ -473,6 +615,7 @@ LRESULT TaskbarMonitorWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lPar
 
     case WM_DISPLAYCHANGE:
     case WM_DPICHANGED:
+        lastRenderSig_ = 0;
         RefreshPositionAndRender(true);
         return 0;
     }

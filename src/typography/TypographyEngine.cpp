@@ -166,6 +166,23 @@ Microsoft::WRL::ComPtr<IDWriteTextFormat> TypographyEngine::GetTextFormat(
     return fmt;
 }
 
+size_t TypographyEngine::LayoutCacheSize() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return layoutCache_.size();
+}
+
+size_t TypographyEngine::MeasureCacheSize() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return measureCache_.size();
+}
+
+void TypographyEngine::ClearCaches() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    cache_.clear();
+    layoutCache_.clear();
+    measureCache_.clear();
+}
+
 Microsoft::WRL::ComPtr<IDWriteTextLayout> TypographyEngine::CreateLayout(
     const std::wstring& text,
     const FontSpec& spec,
@@ -176,6 +193,24 @@ Microsoft::WRL::ComPtr<IDWriteTextLayout> TypographyEngine::CreateLayout(
     float overridePt,
     int overrideWeight,
     bool allowWrap) {
+    const float pt = (overridePt > 0.0f) ? overridePt : (spec.sizePt * spec.textScale);
+    const int weight = (overrideWeight > 0) ? overrideWeight : spec.weight;
+    const float qw = std::max(1.0f, std::round(maxWidth * 2.0f) * 0.5f);
+    const float qh = std::max(1.0f, std::round(maxHeight * 2.0f) * 0.5f);
+
+    std::wstring lKey;
+    if (!allowWrap && text.size() <= 96) {
+        lKey = text + L"#" + spec.family + L"|" + std::to_wstring(static_cast<int>(pt * 10.0f)) +
+            L"|" + std::to_wstring(weight) + L"|" + (spec.italic ? L"1" : L"0") +
+            (spec.tabularNumbers ? L"1" : L"0") + L"|" +
+            std::to_wstring(static_cast<int>(spec.letterSpacing * 10.0f)) + L"|" +
+            std::to_wstring(static_cast<int>(hAlign)) + L"|" + std::to_wstring(static_cast<int>(vAlign)) +
+            L"|" + std::to_wstring(static_cast<int>(qw * 2.0f)) + L"x" + std::to_wstring(static_cast<int>(qh * 2.0f));
+        std::lock_guard<std::mutex> lock(mutex_);
+        auto it = layoutCache_.find(lKey);
+        if (it != layoutCache_.end()) return it->second;
+    }
+
     IDWriteFactory* dw = D2DContext::Instance().DWrite();
     auto fmt = GetTextFormat(spec, hAlign, vAlign, overridePt, overrideWeight);
     if (!dw || !fmt) return nullptr;
@@ -209,6 +244,12 @@ Microsoft::WRL::ComPtr<IDWriteTextLayout> TypographyEngine::CreateLayout(
             layout1->SetCharacterSpacing(spec.letterSpacing, spec.letterSpacing, 0.0f, allRange);
         }
     }
+
+    if (!lKey.empty()) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (layoutCache_.size() >= 384) layoutCache_.clear();
+        layoutCache_.emplace(std::move(lKey), layout);
+    }
     return layout;
 }
 
@@ -217,12 +258,31 @@ D2D1_SIZE_F TypographyEngine::MeasureText(
     const FontSpec& spec,
     float overridePt,
     int overrideWeight) {
+    const float pt = (overridePt > 0.0f) ? overridePt : (spec.sizePt * spec.textScale);
+    const int weight = (overrideWeight > 0) ? overrideWeight : spec.weight;
+    std::wstring mKey;
+    if (text.size() <= 96) {
+        mKey = text + L"#" + spec.family + L"|" + std::to_wstring(static_cast<int>(pt * 10.0f)) +
+            L"|" + std::to_wstring(weight) + L"|" + (spec.italic ? L"1" : L"0") +
+            (spec.tabularNumbers ? L"1" : L"0") + L"|" +
+            std::to_wstring(static_cast<int>(spec.letterSpacing * 10.0f));
+        std::lock_guard<std::mutex> lock(mutex_);
+        auto it = measureCache_.find(mKey);
+        if (it != measureCache_.end()) return it->second;
+    }
+
     auto layout = CreateLayout(text, spec, 4096.0f, 1024.0f,
         DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_NEAR, overridePt, overrideWeight, false);
     if (!layout) return D2D1::SizeF(0.0f, 0.0f);
     DWRITE_TEXT_METRICS tm{};
     layout->GetMetrics(&tm);
-    return D2D1::SizeF(tm.widthIncludingTrailingWhitespace, tm.height);
+    D2D1_SIZE_F sz = D2D1::SizeF(tm.widthIncludingTrailingWhitespace, tm.height);
+    if (!mKey.empty()) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (measureCache_.size() >= 512) measureCache_.clear();
+        measureCache_.emplace(std::move(mKey), sz);
+    }
+    return sz;
 }
 
 } // namespace byteon

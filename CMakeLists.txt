@@ -33,6 +33,9 @@ set(BYTEON_CORE_SOURCES
     src/monitoring/BatteryMonitor.cpp
     src/monitoring/ProcessMonitor.cpp
     src/monitoring/PowerMonitor.cpp
+    src/monitoring/StartupAppsManager.cpp
+    src/monitoring/ServiceMonitor.cpp
+    src/monitoring/TelemetryRecorder.cpp
     src/theme/ThemeTypes.cpp
     src/theme/BuiltinThemes.cpp
     src/theme/ThemeEngine.cpp
@@ -56,6 +59,7 @@ set(BYTEON_CORE_SOURCES
     src/dashboard/DashboardWindow.cpp
     src/floating/FloatingMonitorWindow.cpp
     src/tray/TrayIconManager.cpp
+    src/tray/TrayPopoverWindow.cpp
     src/app/AppController.cpp
 )
 

@@ -66,6 +66,16 @@ MonitoringSettings MonitoringEngine::GetSettings() const {
     return settings_;
 }
 
+void MonitoringEngine::UpdateAlertSettings(const AlertSettings& alerts) {
+    std::lock_guard<std::mutex> lock(stateMutex_);
+    alertSettings_ = alerts;
+}
+
+void MonitoringEngine::SetAlertCallback(AlertCallback cb) {
+    std::lock_guard<std::mutex> lock(subMutex_);
+    onAlert_ = std::move(cb);
+}
+
 std::shared_ptr<const SystemSnapshot> MonitoringEngine::GetLatestSnapshot() const {
     std::lock_guard<std::mutex> lock(stateMutex_);
     return latest_;
@@ -148,9 +158,11 @@ void MonitoringEngine::CollectTick(bool forceProcesses) {
     }
 
     MonitoringSettings cfg;
+    AlertSettings alertCfg;
     {
         std::lock_guard<std::mutex> lock(stateMutex_);
         cfg = settings_;
+        alertCfg = alertSettings_;
     }
 
     auto snap = std::make_shared<SystemSnapshot>();
@@ -179,6 +191,8 @@ void MonitoringEngine::CollectTick(bool forceProcesses) {
         }
     }
 
+    std::wstring pendingAlertTitle;
+    std::wstring pendingAlertBody;
     {
         std::lock_guard<std::mutex> lock(stateMutex_);
         snap->sequence = ++sequence_;
@@ -194,13 +208,71 @@ void MonitoringEngine::CollectTick(bool forceProcesses) {
         history_.gpuPowerW.Push(static_cast<float>(snap->power.gpuWatts.value_or(0.0)));
         history_.totalPowerW.Push(static_cast<float>(snap->power.totalSystemWatts.value_or(0.0)));
         snap->history = history_;
+
+        // Evaluate threshold alerts
+        const int64_t nowMs = snap->timestampMs;
+        int64_t dtMs = (lastEvalTickMs_ > 0 && nowMs > lastEvalTickMs_) ? (nowMs - lastEvalTickMs_) : cfg.refreshIntervalMs;
+        dtMs = std::clamp<int64_t>(dtMs, 200, 10000);
+        lastEvalTickMs_ = nowMs;
+
+        if (alertCfg.enabled) {
+            const int64_t sustainReqMs = static_cast<int64_t>(std::max(1, alertCfg.sustainSeconds)) * 1000;
+            const double cpuPct = snap->cpu.utilizationPct;
+            const double ramPct = snap->memory.utilizationPct;
+            double maxTemp = snap->cpu.temperatureC.value_or(0.0);
+            if (snap->gpu.Primary() && snap->gpu.Primary()->temperatureC.has_value()) {
+                maxTemp = std::max(maxTemp, *snap->gpu.Primary()->temperatureC);
+            }
+            const bool lowBat = snap->battery.present && !snap->battery.acOnline &&
+                                snap->battery.percentage <= alertCfg.batteryLowPct;
+
+            cpuSustainMs_ = (cpuPct >= alertCfg.cpuThresholdPct) ? (cpuSustainMs_ + dtMs) : 0;
+            ramSustainMs_ = (ramPct >= alertCfg.ramThresholdPct) ? (ramSustainMs_ + dtMs) : 0;
+            tempSustainMs_ = (maxTemp >= alertCfg.tempThresholdC && maxTemp > 0.0) ? (tempSustainMs_ + dtMs) : 0;
+            batSustainMs_ = lowBat ? (batSustainMs_ + dtMs) : 0;
+
+            std::vector<std::wstring> activeMsgs;
+            if (cpuSustainMs_ >= sustainReqMs) {
+                activeMsgs.push_back(L"CPU at " + std::to_wstring(static_cast<int>(cpuPct + 0.5)) + L"%");
+            }
+            if (ramSustainMs_ >= sustainReqMs) {
+                activeMsgs.push_back(L"RAM at " + std::to_wstring(static_cast<int>(ramPct + 0.5)) + L"%");
+            }
+            if (tempSustainMs_ >= sustainReqMs) {
+                activeMsgs.push_back(L"Temp at " + std::to_wstring(static_cast<int>(maxTemp + 0.5)) + L"\u00B0C");
+            }
+            if (batSustainMs_ >= sustainReqMs) {
+                activeMsgs.push_back(L"Battery low (" + std::to_wstring(static_cast<int>(snap->battery.percentage + 0.5)) + L"%)");
+            }
+
+            if (!activeMsgs.empty()) {
+                snap->alertActive = true;
+                for (size_t i = 0; i < activeMsgs.size(); ++i) {
+                    if (i > 0) snap->alertSummary += L" \u2022 ";
+                    snap->alertSummary += activeMsgs[i];
+                }
+                if (lastAlertTickMs_ == 0 || (nowMs - lastAlertTickMs_) >= 60000) {
+                    lastAlertTickMs_ = nowMs;
+                    pendingAlertTitle = L"ByteOn Resource Alert";
+                    pendingAlertBody = snap->alertSummary;
+                }
+            }
+        } else {
+            cpuSustainMs_ = ramSustainMs_ = tempSustainMs_ = batSustainMs_ = 0;
+        }
+
         latest_ = snap;
     }
 
+    AlertCallback alertCbCopy;
     std::vector<Subscriber> subsCopy;
     {
         std::lock_guard<std::mutex> lock(subMutex_);
         subsCopy = subscribers_;
+        alertCbCopy = onAlert_;
+    }
+    if (!pendingAlertBody.empty() && alertCbCopy) {
+        alertCbCopy(pendingAlertTitle, pendingAlertBody);
     }
     for (const auto& s : subsCopy) {
         if (s.cb) s.cb(snap);

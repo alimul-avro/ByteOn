@@ -6,7 +6,7 @@
   <img src="https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011%20x64-0078D4?style=flat-square&logo=windows" alt="Windows 10 / 11 x64">
   <img src="https://img.shields.io/badge/Language-C%2B%2B20%20%2B%20Direct2D-00599C?style=flat-square&logo=cplusplus" alt="C++20 + Direct2D">
   <img src="https://img.shields.io/badge/Kernel%20Drivers-Zero%20(.sys%20Free)-16A34A?style=flat-square" alt="Zero Kernel Drivers">
-  <img src="https://img.shields.io/badge/Tests-87%20Passed-22C55E?style=flat-square" alt="87 Tests Passing">
+  <img src="https://img.shields.io/badge/Tests-102%20Passed-22C55E?style=flat-square" alt="102 Tests Passing">
   <img src="https://img.shields.io/badge/License-Anti--996%20v1.0-6366F1?style=flat-square" alt="Anti-996 License v1.0">
 </p>
 
@@ -49,19 +49,22 @@ Inspired by and completely modernizing [TrafficMonitor](https://github.com/zhong
 
 - **Windows Taskbar Monitor (Primary Experience)**
   - **7 Independent Modules:** CPU, RAM, GPU, Network, Battery (auto-hidden on desktops), Storage, and **Power** (`PWR` total Watts, optional CPU/GPU breakdown, mini sparkline, and rich hover tooltip).
+  - **Multi-Monitor Selection:** Dock seamlessly on your primary Windows taskbar (`Shell_TrayWnd`) or pick any secondary monitor taskbar (`Shell_SecondaryTrayWnd`) via `Target Display`.
   - **TrafficMonitor-Style Blending & Text Modes:** Choose from `Seamless Blend (TrafficMonitor)` (transparent over Windows 10/11 taskbar), `Frosted Glass Pill`, `Solid Theme Card`, or `Accent Underline Bar`, paired with `Metric Colored`, `Theme Foreground`, `Adaptive Taskbar Ink`, or `Threshold Heatmap` text modes.
   - **7 Graph Variations & 11 Layouts:** Display `Backdrop Bars (Low/High)` in the number background, `Inline Progress Meter`, `Backdrop Fill Graph`, `Mini Equalizer Bars`, `Sparkline Area`, `Sparkline Line`, or `None` alongside Minimal through Custom layouts, with quick Dark/Light Win11 taskbar preview, inline font sizing/bold controls, and automatic `TaskbarCreated` Explorer recovery.
-- **Grouped Task Manager with Search & App Icons (`Processes` Page)**
-  - **Smart App Grouping:** Automatically groups multi-process apps (e.g., `Antigravity (10)`, `chrome (13)`, `steamwebhelper (6)`) under their root parent process with summed CPU %, Working Set RAM, Disk I/O, and thread totals — expand `▸` to inspect individual workers or click **`End All`** to close the parent and all worker processes together.
-  - **Instant Search (`Ctrl+F`):** Real-time filtering by application name, executable name, full install path, or PID, plus `All` / `Active` / `>100MB` pills and one-click `Grouped` / `Flat` view switching.
-  - **Real Windows App Icons:** Extracts crisp 16×16 application icons via a bounded cache (`ProcessIconCache`) so running apps stand out immediately.
-  - **Safe System Protection:** Blocks accidental termination of Idle PID `0`, System PID `4`, and ByteOn's own PID.
-- **Power Consumption Telemetry (`Power` Page, Overview & Tooltips)**
-  - **CPU Power:** Real-time Intel/AMD RAPL energy rails via Windows PDH `\Energy Meter(*)\Power` (Package, Cores/IA, iGPU/Uncore, DRAM).
-  - **GPU Power:** Multi-path detection using user-mode NVIDIA NVML (`nvmlDeviceGetPowerUsage` + `nvmlDeviceGetFieldValues`), NVIDIA NVAPI `ClientPowerTopologyGetStatus`, and Intel integrated GPU RAPL `PP1` fallback (reporting `N/A` with board TDP limit honestly when discrete GPUs omit a PCB power sensor).
-  - **Total System Power:** Priority-selected reading (Battery Discharge -> ACPI `\Power Meter(*)\Power` -> Measured CPU + DRAM + GPU sum), cumulative session energy (`Wh`), and multi-series power history chart.
-- **Optimized for Low-End & Legacy Devices**
-  - **Dedicated Low-End / Eco Performance Mode** (available in `Settings -> General`, `Settings -> Monitoring`, and the `Battery Saving` preset): relaxes polling to >=2000 ms, pauses background process-tree snapshots whenever the `Processes` tab is hidden/minimized, uses linear polylines & flat fills instead of Bezier gradients, eliminates 16ms hover animation timers, throttles hover repaints (`45ms`), caps shell icon extraction to 2/frame with FIFO bounds, and runs sampling at `THREAD_PRIORITY_BELOW_NORMAL`.
+- **Processes, Startup & Windows Services (`Processes` Page)**
+  - **Smart App Grouping & Controls:** Automatically groups multi-process apps (e.g., `Antigravity (9)`, `chrome (35)`) under their root parent process with summed CPU %, RAM, Disk I/O, threads, and live active **Net** TCP/UDP socket counts (`GetExtendedTcpTable` / `GetExtendedUdpTable`). Expand `▸` to inspect workers, change process **Priority** (`Normal`, `Above`, `High`, `Below`, `Idle`), **Pause / Resume**, or click **`End All`** to close parent + workers cleanly.
+  - **Startup Apps & Services Manager:** Built-in sub-tabs to inspect and toggle `HKCU\Run` / `StartupApproved` startup entries and start/stop Windows services (`SCManager`).
+  - **Instant Search (`Ctrl+F`) & Real App Icons:** Real-time search by app name, executable, path, or PID, backed by cached 16×16 Windows shell icons (`ProcessIconCache`) and protected kernel/self-PID guards.
+- **Power Telemetry & Benchmark Recorder (`Power` Page)**
+  - **CPU & GPU Power:** Intel/AMD RAPL rails via PDH `\Energy Meter(*)\Power`, NVIDIA NVML/NVAPI discrete GPU telemetry, Intel iGPU `PP1` fallback, ACPI Power Meter, Battery discharge, and cumulative `Wh` energy.
+  - **Telemetry Benchmark Recorder:** One-click **`Record Benchmark (CSV)`** captures hardware snapshots (CPU, CPU Temp, RAM, GPU, Network Mbps, Total Watts, Battery %) and exports clean CSV or JSON files.
+- **Threshold Alerts, Quick Tray Popover, Floating HUD & Hotkeys**
+  - **Sustained Resource Alerts:** Configurable CPU %, RAM %, Temperature °C, and Low Battery % alerts trigger native Windows tray notifications (with 60s cooldown) and visual alert status in Taskbar/Tray.
+  - **Quick Tray Popover & Floating Gaming HUD:** Left-clicking the tray icon opens a live Direct2D summary popover with Top 3 apps and instant toggles; Floating Monitor includes **`Click-Through Gaming HUD`** (`WS_EX_TRANSPARENT`).
+  - **Global Shortcuts & Staged Settings Bar:** System-wide hotkeys (`Ctrl+Alt+B` Dashboard, `Ctrl+Alt+M` Taskbar, `Ctrl+Alt+F` Floating, `Ctrl+Alt+O` Click-Through) plus scrollable popups and a sticky **Apply / Discard / Restore Defaults** bar whenever any setting changes.
+- **Universal PC Optimization Stack**
+  - Bounded `IDWriteTextLayout` & measurement caches (`TypographyEngine`), zero-allocation ring-buffer snapshots (`RingBuffer::CopyRecent`), dirty-signature taskbar frame skipping (skips `BeginDraw` / `UpdateLayeredWindow` when pixels are unchanged), event-driven `SetWinEventHook` fullscreen detection, `ERROR_ACCESS_DENIED` PID caching, and **Eco / Low-End Mode** for older dual-core laptops & HDDs.
 - **27 Built-in Themes, Typography & Hover Effects**
   - 7 Light, 7 Dark, 8 Colorful, and 5 Special themes + HEX/RGB Custom Theme Editor, 8 coordinated visual presets, 7 switchable profiles (JSON import/export), DirectWrite per-module font selection, 10 hover effects, and rounded Direct2D hover tooltips.
 - **Zero-Driver Hardware & Battery Engine**

@@ -3,13 +3,17 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#include <winsock2.h>
+#include <ws2tcpip.h>
 #include <windows.h>
+#include <iphlpapi.h>
 #include <psapi.h>
 #include <tlhelp32.h>
 
 #include <algorithm>
 #include <cwchar>
 #include <unordered_set>
+#include <vector>
 
 namespace byteon {
 
@@ -40,15 +44,77 @@ ProcessMonitor::ProcessMonitor() {
 
 void ProcessMonitor::Reinit() {
     prev_.clear();
+    accessDeniedPids_.clear();
     LARGE_INTEGER now{};
     QueryPerformanceCounter(&now);
     lastQpc_ = now.QuadPart;
 }
 
+namespace {
+void AccumulateTcpConnections(ULONG af, std::unordered_map<uint32_t, uint32_t>& outCounts) {
+    ULONG size = 0;
+    if (GetExtendedTcpTable(nullptr, &size, FALSE, af, TCP_TABLE_OWNER_PID_ALL, 0) != ERROR_INSUFFICIENT_BUFFER || size == 0) {
+        return;
+    }
+    std::vector<BYTE> buf(size);
+    if (GetExtendedTcpTable(buf.data(), &size, FALSE, af, TCP_TABLE_OWNER_PID_ALL, 0) != NO_ERROR) {
+        return;
+    }
+    if (af == AF_INET) {
+        auto* tbl = reinterpret_cast<const MIB_TCPTABLE_OWNER_PID*>(buf.data());
+        for (DWORD i = 0; i < tbl->dwNumEntries; ++i) {
+            if (tbl->table[i].dwOwningPid > 0) {
+                ++outCounts[tbl->table[i].dwOwningPid];
+            }
+        }
+    } else if (af == AF_INET6) {
+        auto* tbl = reinterpret_cast<const MIB_TCP6TABLE_OWNER_PID*>(buf.data());
+        for (DWORD i = 0; i < tbl->dwNumEntries; ++i) {
+            if (tbl->table[i].dwOwningPid > 0) {
+                ++outCounts[tbl->table[i].dwOwningPid];
+            }
+        }
+    }
+}
+
+void AccumulateUdpEndpoints(ULONG af, std::unordered_map<uint32_t, uint32_t>& outCounts) {
+    ULONG size = 0;
+    if (GetExtendedUdpTable(nullptr, &size, FALSE, af, UDP_TABLE_OWNER_PID, 0) != ERROR_INSUFFICIENT_BUFFER || size == 0) {
+        return;
+    }
+    std::vector<BYTE> buf(size);
+    if (GetExtendedUdpTable(buf.data(), &size, FALSE, af, UDP_TABLE_OWNER_PID, 0) != NO_ERROR) {
+        return;
+    }
+    if (af == AF_INET) {
+        auto* tbl = reinterpret_cast<const MIB_UDPTABLE_OWNER_PID*>(buf.data());
+        for (DWORD i = 0; i < tbl->dwNumEntries; ++i) {
+            if (tbl->table[i].dwOwningPid > 0) {
+                ++outCounts[tbl->table[i].dwOwningPid];
+            }
+        }
+    } else if (af == AF_INET6) {
+        auto* tbl = reinterpret_cast<const MIB_UDP6TABLE_OWNER_PID*>(buf.data());
+        for (DWORD i = 0; i < tbl->dwNumEntries; ++i) {
+            if (tbl->table[i].dwOwningPid > 0) {
+                ++outCounts[tbl->table[i].dwOwningPid];
+            }
+        }
+    }
+}
+} // namespace
+
 void ProcessMonitor::Sample(ProcessSnapshot& out) {
     out.processes.clear();
     out.totalProcesses = 0;
     out.totalThreads = 0;
+
+    std::unordered_map<uint32_t, uint32_t> socketCounts;
+    socketCounts.reserve(128);
+    AccumulateTcpConnections(AF_INET, socketCounts);
+    AccumulateTcpConnections(AF_INET6, socketCounts);
+    AccumulateUdpEndpoints(AF_INET, socketCounts);
+    AccumulateUdpEndpoints(AF_INET6, socketCounts);
 
     LARGE_INTEGER now{};
     QueryPerformanceCounter(&now);
@@ -78,48 +144,55 @@ void ProcessMonitor::Sample(ProcessSnapshot& out) {
             entry.parentPid = pe.th32ParentProcessID;
             entry.name = pe.szExeFile;
             entry.threadCount = pe.cntThreads;
+            if (auto sit = socketCounts.find(pid); sit != socketCounts.end()) {
+                entry.netConnections = sit->second;
+            }
 
-            auto& prevEntry = prev_[pid];
-            HANDLE hp = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
-            if (hp) {
-                if (prevEntry.cachedPath.empty()) {
-                    wchar_t pathBuf[MAX_PATH * 2]{};
-                    DWORD pLen = static_cast<DWORD>(std::size(pathBuf));
-                    if (QueryFullProcessImageNameW(hp, 0, pathBuf, &pLen)) {
-                        prevEntry.cachedPath.assign(pathBuf, pLen);
+            if (accessDeniedPids_.find(pid) == accessDeniedPids_.end()) {
+                auto& prevEntry = prev_[pid];
+                HANDLE hp = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+                if (hp) {
+                    if (prevEntry.cachedPath.empty()) {
+                        wchar_t pathBuf[MAX_PATH * 2]{};
+                        DWORD pLen = static_cast<DWORD>(std::size(pathBuf));
+                        if (QueryFullProcessImageNameW(hp, 0, pathBuf, &pLen)) {
+                            prevEntry.cachedPath.assign(pathBuf, pLen);
+                        }
                     }
-                }
-                entry.exePath = prevEntry.cachedPath;
+                    entry.exePath = prevEntry.cachedPath;
 
-                PROCESS_MEMORY_COUNTERS_EX pmc{};
-                pmc.cb = sizeof(pmc);
-                if (GetProcessMemoryInfo(hp, reinterpret_cast<PPROCESS_MEMORY_COUNTERS>(&pmc), sizeof(pmc))) {
-                    entry.workingSetBytes = pmc.WorkingSetSize;
-                    entry.privateBytes = pmc.PrivateUsage;
-                }
+                    PROCESS_MEMORY_COUNTERS_EX pmc{};
+                    pmc.cb = sizeof(pmc);
+                    if (GetProcessMemoryInfo(hp, reinterpret_cast<PPROCESS_MEMORY_COUNTERS>(&pmc), sizeof(pmc))) {
+                        entry.workingSetBytes = pmc.WorkingSetSize;
+                        entry.privateBytes = pmc.PrivateUsage;
+                    }
 
-                FILETIME ftCreate{}, ftExit{}, ftKernel{}, ftUser{};
-                if (GetProcessTimes(hp, &ftCreate, &ftExit, &ftKernel, &ftUser)) {
-                    const uint64_t totalTime = FtToU64(ftKernel) + FtToU64(ftUser);
-                    if (prevEntry.procTime100ns > 0 && totalTime >= prevEntry.procTime100ns) {
-                        double secCpu = static_cast<double>(totalTime - prevEntry.procTime100ns) / 10000000.0;
-                        entry.cpuPct = std::clamp((secCpu / (dt * static_cast<double>(logicalCores_))) * 100.0, 0.0, 100.0);
+                    FILETIME ftCreate{}, ftExit{}, ftKernel{}, ftUser{};
+                    if (GetProcessTimes(hp, &ftCreate, &ftExit, &ftKernel, &ftUser)) {
+                        const uint64_t totalTime = FtToU64(ftKernel) + FtToU64(ftUser);
+                        if (prevEntry.procTime100ns > 0 && totalTime >= prevEntry.procTime100ns) {
+                            double secCpu = static_cast<double>(totalTime - prevEntry.procTime100ns) / 10000000.0;
+                            entry.cpuPct = std::clamp((secCpu / (dt * static_cast<double>(logicalCores_))) * 100.0, 0.0, 100.0);
+                        }
+                        prevEntry.procTime100ns = totalTime;
                     }
-                    prevEntry.procTime100ns = totalTime;
-                }
 
-                IO_COUNTERS ioc{};
-                if (GetProcessIoCounters(hp, &ioc)) {
-                    if (prevEntry.ioReadBytes > 0 && ioc.ReadTransferCount >= prevEntry.ioReadBytes) {
-                        entry.ioReadBytesPerSec = static_cast<double>(ioc.ReadTransferCount - prevEntry.ioReadBytes) / dt;
+                    IO_COUNTERS ioc{};
+                    if (GetProcessIoCounters(hp, &ioc)) {
+                        if (prevEntry.ioReadBytes > 0 && ioc.ReadTransferCount >= prevEntry.ioReadBytes) {
+                            entry.ioReadBytesPerSec = static_cast<double>(ioc.ReadTransferCount - prevEntry.ioReadBytes) / dt;
+                        }
+                        if (prevEntry.ioWriteBytes > 0 && ioc.WriteTransferCount >= prevEntry.ioWriteBytes) {
+                            entry.ioWriteBytesPerSec = static_cast<double>(ioc.WriteTransferCount - prevEntry.ioWriteBytes) / dt;
+                        }
+                        prevEntry.ioReadBytes = ioc.ReadTransferCount;
+                        prevEntry.ioWriteBytes = ioc.WriteTransferCount;
                     }
-                    if (prevEntry.ioWriteBytes > 0 && ioc.WriteTransferCount >= prevEntry.ioWriteBytes) {
-                        entry.ioWriteBytesPerSec = static_cast<double>(ioc.WriteTransferCount - prevEntry.ioWriteBytes) / dt;
-                    }
-                    prevEntry.ioReadBytes = ioc.ReadTransferCount;
-                    prevEntry.ioWriteBytes = ioc.WriteTransferCount;
+                    CloseHandle(hp);
+                } else if (GetLastError() == ERROR_ACCESS_DENIED) {
+                    accessDeniedPids_.insert(pid);
                 }
-                CloseHandle(hp);
             }
 
             out.processes.push_back(std::move(entry));
@@ -130,6 +203,13 @@ void ProcessMonitor::Sample(ProcessSnapshot& out) {
     for (auto it = prev_.begin(); it != prev_.end();) {
         if (alivePids.find(it->first) == alivePids.end()) {
             it = prev_.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    for (auto it = accessDeniedPids_.begin(); it != accessDeniedPids_.end();) {
+        if (alivePids.find(*it) == alivePids.end()) {
+            it = accessDeniedPids_.erase(it);
         } else {
             ++it;
         }
@@ -202,6 +282,7 @@ std::vector<ProcessGroup> ProcessMonitor::GroupProcesses(
             g.totalIoReadBytesPerSec += m.ioReadBytesPerSec;
             g.totalIoWriteBytesPerSec += m.ioWriteBytesPerSec;
             g.totalThreads += m.threadCount;
+            g.totalNetConnections += m.netConnections;
 
             if (g.primaryExePath.empty() && !m.exePath.empty()) {
                 g.primaryExePath = m.exePath;
@@ -396,6 +477,70 @@ bool ProcessMonitor::TerminateProcessGroup(
         summaryOut = L"No processes were ended.";
     }
     return totalEnded > 0;
+}
+
+bool ProcessMonitor::SetProcessPriorityByPid(uint32_t pid, uint32_t priorityClass, std::wstring& errOut) {
+    if (pid == 0 || pid == 4) {
+        errOut = L"Cannot change priority of critical Windows kernel process.";
+        return false;
+    }
+    if (pid == GetCurrentProcessId()) {
+        errOut = L"Cannot alter ByteOn self priority from Task Manager.";
+        return false;
+    }
+    HANDLE hp = OpenProcess(PROCESS_SET_INFORMATION | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!hp) {
+        DWORD err = GetLastError();
+        errOut = (err == ERROR_ACCESS_DENIED)
+            ? L"Access denied (elevated or protected Windows process)."
+            : L"Process not found (error " + std::to_wstring(err) + L").";
+        return false;
+    }
+    BOOL ok = SetPriorityClass(hp, static_cast<DWORD>(priorityClass));
+    DWORD err = ok ? 0 : GetLastError();
+    CloseHandle(hp);
+    if (!ok) {
+        errOut = L"Failed to set priority (error " + std::to_wstring(err) + L").";
+        return false;
+    }
+    errOut.clear();
+    return true;
+}
+
+bool ProcessMonitor::SuspendOrResumeProcessByPid(uint32_t pid, bool suspend, std::wstring& errOut) {
+    if (pid == 0 || pid == 4) {
+        errOut = L"Cannot suspend critical Windows kernel process.";
+        return false;
+    }
+    if (pid == GetCurrentProcessId()) {
+        errOut = L"Cannot suspend ByteOn itself.";
+        return false;
+    }
+    using NtSuspendResumeFn = LONG(NTAPI*)(HANDLE);
+    HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+    auto fn = ntdll ? reinterpret_cast<NtSuspendResumeFn>(
+        GetProcAddress(ntdll, suspend ? "NtSuspendProcess" : "NtResumeProcess")) : nullptr;
+    if (!fn) {
+        errOut = L"NtSuspendProcess / NtResumeProcess unavailable on this OS.";
+        return false;
+    }
+    HANDLE hp = OpenProcess(PROCESS_SUSPEND_RESUME, FALSE, pid);
+    if (!hp) {
+        DWORD err = GetLastError();
+        errOut = (err == ERROR_ACCESS_DENIED)
+            ? L"Access denied (elevated or protected Windows process)."
+            : L"Process not found (error " + std::to_wstring(err) + L").";
+        return false;
+    }
+    LONG status = fn(hp);
+    CloseHandle(hp);
+    if (status < 0) {
+        errOut = std::wstring(suspend ? L"Failed to suspend process" : L"Failed to resume process") +
+                 L" (NTSTATUS 0x" + std::to_wstring(static_cast<uint32_t>(status)) + L").";
+        return false;
+    }
+    errOut.clear();
+    return true;
 }
 
 } // namespace byteon

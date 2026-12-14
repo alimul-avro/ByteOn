@@ -8,11 +8,22 @@
 #include <commdlg.h>
 #include <shellapi.h>
 #include <algorithm>
+#include <ctime>
+#include <iomanip>
+#include <sstream>
 
 namespace byteon {
 
 namespace {
 constexpr const wchar_t* kHostWndClass = L"ByteOnAppCoordinatorClass";
+constexpr UINT WM_BYTEON_ALERT = WM_APP + 2;
+
+enum HotkeyId : int {
+    HkShowDashboard = 101,
+    HkToggleTaskbar = 102,
+    HkToggleFloating = 103,
+    HkToggleClickThrough = 104
+};
 
 DashboardPage PageFromMetric(MetricKind k) {
     switch (k) {
@@ -72,6 +83,24 @@ bool AppController::Initialize(HINSTANCE hInst, bool startMinimized, int initial
 
     // Start hardware monitoring engine and grab first real snapshot
     monitoring_.UpdateSettings(config_.monitoring);
+    monitoring_.UpdateAlertSettings(AlertSettings{
+        config_.alerts.enabled,
+        config_.alerts.cpuThresholdPct,
+        config_.alerts.ramThresholdPct,
+        config_.alerts.tempThresholdC,
+        config_.alerts.batteryLowPct,
+        config_.alerts.sustainSeconds
+    });
+    monitoring_.SetAlertCallback([this](const std::wstring& title, const std::wstring& body) {
+        {
+            std::lock_guard<std::mutex> lk(alertMutex_);
+            pendingAlertTitle_ = title;
+            pendingAlertBody_ = body;
+        }
+        if (hostHwnd_ && IsWindow(hostHwnd_)) {
+            PostMessageW(hostHwnd_, WM_BYTEON_ALERT, 0, 0);
+        }
+    });
     monitoring_.Start();
 
     // Wire UI components
@@ -79,6 +108,9 @@ bool AppController::Initialize(HINSTANCE hInst, bool startMinimized, int initial
     floatingWnd_.Create(hInst_);
     dashboardWnd_.Create(hInst_);
     trayIcon_.Create(hInst_);
+    popoverWnd_.Create(hInst_);
+
+    draftConfig_ = config_;
 
     auto populateMenu = [this](std::vector<std::pair<std::string, std::string>>& profiles,
                                std::vector<std::pair<std::string, std::string>>& themes) {
@@ -107,19 +139,44 @@ bool AppController::Initialize(HINSTANCE hInst, bool startMinimized, int initial
         [this](UINT cmd) { HandleTrayCommand(cmd); },
         populateMenu);
 
+    popoverWnd_.SetCallbacks(
+        [this]() { dashboardWnd_.Show(DashboardPage::Overview); },
+        [this]() {
+            config_.taskbar.enabled = !config_.taskbar.enabled;
+            draftConfig_.taskbar.enabled = config_.taskbar.enabled;
+            OnConfigChanged(true);
+            popoverWnd_.UpdateState(monitoring_.GetLatestSnapshot(), config_, ResolveMainTheme());
+        },
+        [this]() {
+            config_.floating.enabled = !config_.floating.enabled;
+            draftConfig_.floating.enabled = config_.floating.enabled;
+            OnConfigChanged(true);
+            popoverWnd_.UpdateState(monitoring_.GetLatestSnapshot(), config_, ResolveMainTheme());
+        },
+        [this]() {
+            config_.monitoring.lowEndMode = !config_.monitoring.lowEndMode;
+            draftConfig_.monitoring.lowEndMode = config_.monitoring.lowEndMode;
+            OnConfigChanged(true);
+            popoverWnd_.UpdateState(monitoring_.GetLatestSnapshot(), config_, ResolveMainTheme());
+        });
+
     dashboardWnd_.SetOnRequestExit([this]() { PostQuitMessage(0); });
     dashboardWnd_.SetOnPageStateChanged([this](bool visible, DashboardPage page) {
         monitoring_.SetProcessesViewActive(visible && page == DashboardPage::Processes);
     });
 
     auto& ds = dashboardWnd_.State();
-    ds.config = &config_;
+    ds.config = &draftConfig_;
     ds.themeEngine = &themeEngine_;
     ds.profileManager = &profileManager_;
-    ds.onConfigChanged = [this]() { OnConfigChanged(true); };
-    ds.onApplyProfile = [this](const std::string& id) { ApplyProfile(id); };
-    ds.onApplyPreset = [this](const std::string& id) { ApplyPreset(id); };
+    ds.onConfigChanged = [this]() { MarkDraftChanged(); };
+    ds.onApplyProfile = [this](const std::string& id) { ApplyProfile(id, false); };
+    ds.onApplyPreset = [this](const std::string& id) { ApplyPreset(id, false); };
     ds.onResetDefaults = [this]() { ResetDefaults(); };
+    ds.onApplySettings = [this]() { ApplySettings(); };
+    ds.onDiscardSettings = [this]() { DiscardSettings(); };
+    ds.onRestoreDefaultSettings = [this]() { RestoreDefaultSettings(); };
+    ds.onToggleBenchmarkRecord = [this]() { ToggleBenchmarkRecording(); };
     ds.onExportDiagnostics = [this]() { ExportDiagnostics(); };
     ds.onRequestProcessRefresh = [this]() { monitoring_.RequestImmediateSample(); };
 
@@ -168,6 +225,14 @@ void AppController::Shutdown() {
     monitoring_.Stop();
     config_.SaveToFile(configPath_);
 
+    if (hostHwnd_) {
+        UnregisterHotKey(hostHwnd_, HkShowDashboard);
+        UnregisterHotKey(hostHwnd_, HkToggleTaskbar);
+        UnregisterHotKey(hostHwnd_, HkToggleFloating);
+        UnregisterHotKey(hostHwnd_, HkToggleClickThrough);
+        hotkeysRegistered_ = false;
+    }
+    popoverWnd_.Destroy();
     trayIcon_.Destroy();
     taskbarWnd_.Destroy();
     floatingWnd_.Destroy();
@@ -181,13 +246,17 @@ void AppController::Shutdown() {
 }
 
 ThemeDefinition AppController::ResolveMainTheme() const {
+    return ResolveThemeFor(config_);
+}
+
+ThemeDefinition AppController::ResolveThemeFor(const AppConfig& cfg) const {
     return themeEngine_.ResolveActiveTheme(
-        config_.theme.appearanceMode,
-        config_.theme.activeThemeId,
-        config_.theme.lightThemeId,
-        config_.theme.darkThemeId,
-        config_.theme.scheduleLightHour,
-        config_.theme.scheduleDarkHour);
+        cfg.theme.appearanceMode,
+        cfg.theme.activeThemeId,
+        cfg.theme.lightThemeId,
+        cfg.theme.darkThemeId,
+        cfg.theme.scheduleLightHour,
+        cfg.theme.scheduleDarkHour);
 }
 
 ThemeDefinition AppController::ResolveFloatingTheme(const ThemeDefinition& mainTheme) const {
@@ -198,21 +267,39 @@ ThemeDefinition AppController::ResolveFloatingTheme(const ThemeDefinition& mainT
 
 void AppController::OnNewSnapshot() {
     auto snap = monitoring_.GetLatestSnapshot();
+    if (snap && recorder_.IsRecording()) {
+        recorder_.Record(*snap);
+    }
+
     const ThemeDefinition mainTheme = ResolveMainTheme();
     const ThemeDefinition floatTheme = ResolveFloatingTheme(mainTheme);
+    const ThemeDefinition dashTheme = ResolveThemeFor(draftConfig_);
 
-    dashboardWnd_.State().snapshot = snap;
-    dashboardWnd_.State().activeTheme = mainTheme;
+    auto& ds = dashboardWnd_.State();
+    ds.snapshot = snap;
+    ds.activeTheme = dashTheme;
+    ds.isRecordingBenchmark = recorder_.IsRecording();
+    ds.recordedBenchmarkSamples = recorder_.SampleCount();
     dashboardWnd_.RefreshState();
 
     taskbarWnd_.UpdateState(snap, config_, mainTheme);
     floatingWnd_.UpdateState(snap, &config_, floatTheme);
     trayIcon_.Update(snap, config_, mainTheme);
+    popoverWnd_.UpdateState(snap, config_, mainTheme);
 }
 
 void AppController::OnConfigChanged(bool saveNow) {
     monitoring_.UpdateSettings(config_.monitoring);
+    monitoring_.UpdateAlertSettings(AlertSettings{
+        config_.alerts.enabled,
+        config_.alerts.cpuThresholdPct,
+        config_.alerts.ramThresholdPct,
+        config_.alerts.tempThresholdC,
+        config_.alerts.batteryLowPct,
+        config_.alerts.sustainSeconds
+    });
     Logger::Instance().SetLevel(static_cast<LogLevel>(std::clamp(config_.advanced.logLevel, 0, 3)));
+    SyncHotkeys();
     if (saveNow) {
         StartupManager::SetEnabled(config_.general.startWithWindows, config_.general.startMinimized);
         config_.SaveToFile(configPath_);
@@ -220,19 +307,133 @@ void AppController::OnConfigChanged(bool saveNow) {
     OnNewSnapshot();
 }
 
-void AppController::ApplyProfile(const std::string& profileId) {
-    if (profileManager_.ApplyProfile(profileId, config_)) {
-        dashboardWnd_.State().hasDraftTheme = false;
-        dashboardWnd_.State().statusBanner = L"Applied profile: " + Utf8ToWide(profileId);
-        OnConfigChanged(true);
+void AppController::MarkDraftChanged() {
+    auto& ds = dashboardWnd_.State();
+    ds.hasPendingSettings = (draftConfig_.ToJson().Dump(0) != config_.ToJson().Dump(0)) || ds.hasDraftTheme;
+    ds.activeTheme = ResolveThemeFor(draftConfig_);
+    dashboardWnd_.RefreshState();
+}
+
+void AppController::ApplySettings() {
+    config_ = draftConfig_;
+    dashboardWnd_.State().hasPendingSettings = false;
+    dashboardWnd_.State().hasDraftTheme = false;
+    dashboardWnd_.State().statusBanner = L"Settings applied and saved.";
+    OnConfigChanged(true);
+}
+
+void AppController::DiscardSettings() {
+    draftConfig_ = config_;
+    dashboardWnd_.State().hasPendingSettings = false;
+    dashboardWnd_.State().hasDraftTheme = false;
+    dashboardWnd_.State().statusBanner = L"Pending changes discarded.";
+    OnNewSnapshot();
+}
+
+void AppController::RestoreDefaultSettings() {
+    bool keepStart = config_.general.startWithWindows;
+    draftConfig_ = AppConfig::MakeDefault();
+    draftConfig_.general.startWithWindows = keepStart;
+    draftConfig_.general.firstLaunchCompleted = true;
+    dashboardWnd_.State().hasDraftTheme = false;
+    dashboardWnd_.State().hasPendingSettings = (draftConfig_.ToJson().Dump(0) != config_.ToJson().Dump(0));
+    dashboardWnd_.State().statusBanner = dashboardWnd_.State().hasPendingSettings
+        ? L"Default configuration staged — click Apply to commit or Discard to revert."
+        : L"Configuration already matches factory defaults.";
+    dashboardWnd_.State().activeTheme = ResolveThemeFor(draftConfig_);
+    dashboardWnd_.RefreshState();
+}
+
+void AppController::SyncHotkeys() {
+    if (!hostHwnd_ || !IsWindow(hostHwnd_)) return;
+    if (config_.general.globalHotkeys && !hotkeysRegistered_) {
+        RegisterHotKey(hostHwnd_, HkShowDashboard, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'B');
+        RegisterHotKey(hostHwnd_, HkToggleTaskbar, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'M');
+        RegisterHotKey(hostHwnd_, HkToggleFloating, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'F');
+        RegisterHotKey(hostHwnd_, HkToggleClickThrough, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'O');
+        hotkeysRegistered_ = true;
+    } else if (!config_.general.globalHotkeys && hotkeysRegistered_) {
+        UnregisterHotKey(hostHwnd_, HkShowDashboard);
+        UnregisterHotKey(hostHwnd_, HkToggleTaskbar);
+        UnregisterHotKey(hostHwnd_, HkToggleFloating);
+        UnregisterHotKey(hostHwnd_, HkToggleClickThrough);
+        hotkeysRegistered_ = false;
     }
 }
 
-void AppController::ApplyPreset(const std::string& presetId) {
-    if (PresetGallery::ApplyPreset(presetId, config_)) {
+void AppController::ToggleBenchmarkRecording() {
+    auto& ds = dashboardWnd_.State();
+    if (!recorder_.IsRecording()) {
+        recorder_.Start();
+        ds.isRecordingBenchmark = true;
+        ds.recordedBenchmarkSamples = 0;
+        ds.statusBanner = L"Telemetry benchmark recording started...";
+        dashboardWnd_.RefreshState();
+        return;
+    }
+
+    recorder_.Stop();
+    ds.isRecordingBenchmark = false;
+    ds.recordedBenchmarkSamples = recorder_.SampleCount();
+
+    std::time_t now = std::time(nullptr);
+    std::tm tmLocal{};
+    localtime_s(&tmLocal, &now);
+    wchar_t defName[96]{};
+    std::swprintf(defName, std::size(defName), L"byteon_benchmark_%04d%02d%02d_%02d%02d%02d.csv",
+        tmLocal.tm_year + 1900, tmLocal.tm_mon + 1, tmLocal.tm_mday,
+        tmLocal.tm_hour, tmLocal.tm_min, tmLocal.tm_sec);
+
+    wchar_t fileBuf[MAX_PATH]{};
+    wcscpy_s(fileBuf, defName);
+    OPENFILENAMEW ofn{};
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = dashboardWnd_.GetHwnd();
+    ofn.lpstrFilter = L"CSV Files (*.csv)\0*.csv\0JSON Files (*.json)\0*.json\0";
+    ofn.lpstrFile = fileBuf;
+    ofn.nMaxFile = MAX_PATH;
+    ofn.lpstrDefExt = L"csv";
+    ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST;
+    if (GetSaveFileNameW(&ofn)) {
+        std::wstring path = fileBuf;
+        std::wstring err;
+        bool ok = (ofn.nFilterIndex == 2) ? recorder_.ExportJson(path, err) : recorder_.ExportCsv(path, err);
+        ds.statusBanner = ok
+            ? (L"Saved " + std::to_wstring(recorder_.SampleCount()) + L" benchmark samples.")
+            : err;
+    } else {
+        ds.statusBanner = L"Recording stopped (" + std::to_wstring(recorder_.SampleCount()) + L" samples not exported).";
+    }
+    dashboardWnd_.RefreshState();
+}
+
+void AppController::ApplyProfile(const std::string& profileId, bool commitImmediately) {
+    AppConfig& target = commitImmediately ? config_ : draftConfig_;
+    if (profileManager_.ApplyProfile(profileId, target)) {
+        dashboardWnd_.State().hasDraftTheme = false;
+        dashboardWnd_.State().statusBanner = L"Applied profile: " + Utf8ToWide(profileId);
+        if (commitImmediately) {
+            draftConfig_ = config_;
+            dashboardWnd_.State().hasPendingSettings = false;
+            OnConfigChanged(true);
+        } else {
+            MarkDraftChanged();
+        }
+    }
+}
+
+void AppController::ApplyPreset(const std::string& presetId, bool commitImmediately) {
+    AppConfig& target = commitImmediately ? config_ : draftConfig_;
+    if (PresetGallery::ApplyPreset(presetId, target)) {
         dashboardWnd_.State().hasDraftTheme = false;
         dashboardWnd_.State().statusBanner = L"Applied preset: " + Utf8ToWide(presetId);
-        OnConfigChanged(true);
+        if (commitImmediately) {
+            draftConfig_ = config_;
+            dashboardWnd_.State().hasPendingSettings = false;
+            OnConfigChanged(true);
+        } else {
+            MarkDraftChanged();
+        }
     }
 }
 
@@ -241,6 +442,8 @@ void AppController::ResetDefaults() {
     config_ = AppConfig::MakeDefault();
     config_.general.startWithWindows = keepStart;
     config_.general.firstLaunchCompleted = true;
+    draftConfig_ = config_;
+    dashboardWnd_.State().hasPendingSettings = false;
     dashboardWnd_.State().hasDraftTheme = false;
     dashboardWnd_.State().statusBanner = L"All settings restored to defaults.";
     OnConfigChanged(true);
@@ -299,6 +502,7 @@ void AppController::HandleModuleAction(ModuleClickAction action, MetricKind metr
         break;
     case ModuleClickAction::ToggleFloating:
         config_.floating.enabled = !config_.floating.enabled;
+        draftConfig_.floating.enabled = config_.floating.enabled;
         OnConfigChanged(true);
         break;
     case ModuleClickAction::OpenSettings:
@@ -336,17 +540,21 @@ void AppController::HandleTaskbarCommand(UINT cmd) {
         dashboardWnd_.Show(DashboardPage::Themes);
     } else if (cmd == TaskbarMonitorWindow::CmdToggleFloating) {
         config_.floating.enabled = !config_.floating.enabled;
+        draftConfig_.floating.enabled = config_.floating.enabled;
         OnConfigChanged(true);
     } else if (cmd == TaskbarMonitorWindow::CmdToggleTaskbar) {
         config_.taskbar.enabled = !config_.taskbar.enabled;
+        draftConfig_.taskbar.enabled = config_.taskbar.enabled;
         OnConfigChanged(true);
     } else if (cmd == TaskbarMonitorWindow::CmdToggleStartWithWindows) {
         config_.general.startWithWindows = !config_.general.startWithWindows;
+        draftConfig_.general.startWithWindows = config_.general.startWithWindows;
         dashboardWnd_.State().statusBanner = config_.general.startWithWindows
             ? L"Start with Windows enabled." : L"Start with Windows disabled.";
         OnConfigChanged(true);
     } else if (cmd == TaskbarMonitorWindow::CmdToggleStartMinimized) {
         config_.general.startMinimized = !config_.general.startMinimized;
+        draftConfig_.general.startMinimized = config_.general.startMinimized;
         dashboardWnd_.State().statusBanner = config_.general.startMinimized
             ? L"Start Minimized enabled." : L"Start Minimized disabled.";
         OnConfigChanged(true);
@@ -357,13 +565,14 @@ void AppController::HandleTaskbarCommand(UINT cmd) {
     } else if (cmd >= TaskbarMonitorWindow::CmdProfileBase && cmd < TaskbarMonitorWindow::CmdThemeBase) {
         auto profiles = profileManager_.GetAllProfiles();
         size_t idx = cmd - TaskbarMonitorWindow::CmdProfileBase;
-        if (idx < profiles.size()) ApplyProfile(profiles[idx].id);
+        if (idx < profiles.size()) ApplyProfile(profiles[idx].id, true);
     } else if (cmd >= TaskbarMonitorWindow::CmdThemeBase) {
         auto themes = themeEngine_.GetAllThemes();
         size_t idx = cmd - TaskbarMonitorWindow::CmdThemeBase;
         if (idx < themes.size()) {
             config_.theme.appearanceMode = ThemeAppearanceMode::Manual;
             config_.theme.activeThemeId = themes[idx].id;
+            draftConfig_.theme = config_.theme;
             dashboardWnd_.State().hasDraftTheme = false;
             OnConfigChanged(true);
         }
@@ -371,21 +580,28 @@ void AppController::HandleTaskbarCommand(UINT cmd) {
 }
 
 void AppController::HandleTrayCommand(UINT cmd) {
-    if (cmd == TrayIconManager::CmdShowDashboard) {
+    if (cmd == TrayIconManager::CmdTogglePopover) {
+        popoverWnd_.Toggle(monitoring_.GetLatestSnapshot(), config_, ResolveMainTheme());
+    } else if (cmd == TrayIconManager::CmdShowDashboard) {
+        popoverWnd_.Hide();
         dashboardWnd_.Show(DashboardPage::Overview);
     } else if (cmd == TrayIconManager::CmdToggleTaskbar) {
         config_.taskbar.enabled = !config_.taskbar.enabled;
+        draftConfig_.taskbar.enabled = config_.taskbar.enabled;
         OnConfigChanged(true);
     } else if (cmd == TrayIconManager::CmdToggleFloating) {
         config_.floating.enabled = !config_.floating.enabled;
+        draftConfig_.floating.enabled = config_.floating.enabled;
         OnConfigChanged(true);
     } else if (cmd == TrayIconManager::CmdToggleStartWithWindows) {
         config_.general.startWithWindows = !config_.general.startWithWindows;
+        draftConfig_.general.startWithWindows = config_.general.startWithWindows;
         dashboardWnd_.State().statusBanner = config_.general.startWithWindows
             ? L"Start with Windows enabled." : L"Start with Windows disabled.";
         OnConfigChanged(true);
     } else if (cmd == TrayIconManager::CmdToggleStartMinimized) {
         config_.general.startMinimized = !config_.general.startMinimized;
+        draftConfig_.general.startMinimized = config_.general.startMinimized;
         dashboardWnd_.State().statusBanner = config_.general.startMinimized
             ? L"Start Minimized enabled." : L"Start Minimized disabled.";
         OnConfigChanged(true);
@@ -398,13 +614,14 @@ void AppController::HandleTrayCommand(UINT cmd) {
     } else if (cmd >= TrayIconManager::CmdProfileBase && cmd < TrayIconManager::CmdThemeBase) {
         auto profiles = profileManager_.GetAllProfiles();
         size_t idx = cmd - TrayIconManager::CmdProfileBase;
-        if (idx < profiles.size()) ApplyProfile(profiles[idx].id);
+        if (idx < profiles.size()) ApplyProfile(profiles[idx].id, true);
     } else if (cmd >= TrayIconManager::CmdThemeBase) {
         auto themes = themeEngine_.GetAllThemes();
         size_t idx = cmd - TrayIconManager::CmdThemeBase;
         if (idx < themes.size()) {
             config_.theme.appearanceMode = ThemeAppearanceMode::Manual;
             config_.theme.activeThemeId = themes[idx].id;
+            draftConfig_.theme = config_.theme;
             dashboardWnd_.State().hasDraftTheme = false;
             OnConfigChanged(true);
         }
@@ -432,6 +649,44 @@ LRESULT AppController::HandleHostMessage(UINT msg, WPARAM wParam, LPARAM lParam)
     case WM_BYTEON_SNAPSHOT:
         OnNewSnapshot();
         return 0;
+
+    case WM_BYTEON_ALERT: {
+        std::wstring title, body;
+        {
+            std::lock_guard<std::mutex> lk(alertMutex_);
+            title.swap(pendingAlertTitle_);
+            body.swap(pendingAlertBody_);
+        }
+        if (config_.alerts.trayNotifications && !body.empty()) {
+            trayIcon_.ShowBalloonAlert(title, body);
+        }
+        return 0;
+    }
+
+    case WM_HOTKEY: {
+        if (wParam == HkShowDashboard) {
+            HWND dw = dashboardWnd_.GetHwnd();
+            if (dw && IsWindowVisible(dw)) {
+                ShowWindow(dw, SW_HIDE);
+                monitoring_.SetProcessesViewActive(false);
+            } else {
+                dashboardWnd_.Show(DashboardPage::Processes);
+            }
+        } else if (wParam == HkToggleTaskbar) {
+            config_.taskbar.enabled = !config_.taskbar.enabled;
+            draftConfig_.taskbar.enabled = config_.taskbar.enabled;
+            OnConfigChanged(true);
+        } else if (wParam == HkToggleFloating) {
+            config_.floating.enabled = !config_.floating.enabled;
+            draftConfig_.floating.enabled = config_.floating.enabled;
+            OnConfigChanged(true);
+        } else if (wParam == HkToggleClickThrough) {
+            config_.floating.clickThrough = !config_.floating.clickThrough;
+            draftConfig_.floating.clickThrough = config_.floating.clickThrough;
+            OnConfigChanged(true);
+        }
+        return 0;
+    }
 
     case WM_SETTINGCHANGE:
         trayIcon_.RefreshIconForSystemTheme();

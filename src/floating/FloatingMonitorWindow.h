@@ -81,6 +81,7 @@ private:
     int startWinW_ = 300;
     int startWinH_ = 210;
     ULONGLONG lastAnimTick_ = 0;
+    bool lastClickThrough_ = false;
 
     std::function<void()> onConfigChanged_;
     std::function<void(int)> onOpenDashboard_;

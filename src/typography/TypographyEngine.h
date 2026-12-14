@@ -43,16 +43,22 @@ public:
         float overridePt = -1.0f,
         int overrideWeight = -1);
 
+    size_t LayoutCacheSize() const;
+    size_t MeasureCacheSize() const;
+    void ClearCaches();
+
 private:
     TypographyEngine() = default;
     void EnsureFontListLoaded();
     void EnsureTabularTypography();
 
-    std::mutex mutex_;
+    mutable std::mutex mutex_;
     std::vector<std::wstring> fonts_;
     bool fontsLoaded_ = false;
     Microsoft::WRL::ComPtr<IDWriteTypography> tabularTypography_;
     std::unordered_map<std::wstring, Microsoft::WRL::ComPtr<IDWriteTextFormat>> cache_;
+    std::unordered_map<std::wstring, Microsoft::WRL::ComPtr<IDWriteTextLayout>> layoutCache_;
+    std::unordered_map<std::wstring, D2D1_SIZE_F> measureCache_;
 };
 
 } // namespace byteon

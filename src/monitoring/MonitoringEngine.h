@@ -36,9 +36,19 @@ struct MonitoringSettings {
     std::string selectedNetworkAdapterId = "auto";
 };
 
+struct AlertSettings {
+    bool enabled = false;
+    int cpuThresholdPct = 90;
+    int ramThresholdPct = 90;
+    int tempThresholdC = 85;
+    int batteryLowPct = 20;
+    int sustainSeconds = 5;
+};
+
 class MonitoringEngine {
 public:
     using SnapshotCallback = std::function<void(const std::shared_ptr<const SystemSnapshot>&)>;
+    using AlertCallback = std::function<void(const std::wstring& title, const std::wstring& message)>;
 
     MonitoringEngine();
     ~MonitoringEngine();
@@ -51,6 +61,8 @@ public:
 
     void UpdateSettings(const MonitoringSettings& settings);
     MonitoringSettings GetSettings() const;
+    void UpdateAlertSettings(const AlertSettings& alerts);
+    void SetAlertCallback(AlertCallback cb);
 
     std::shared_ptr<const SystemSnapshot> GetLatestSnapshot() const;
     void SampleOnceNow();
@@ -70,9 +82,18 @@ private:
 
     mutable std::mutex stateMutex_;
     MonitoringSettings settings_;
+    AlertSettings alertSettings_;
     std::shared_ptr<const SystemSnapshot> latest_;
     MetricHistory history_;
     uint64_t sequence_ = 0;
+
+    int64_t cpuSustainMs_ = 0;
+    int64_t ramSustainMs_ = 0;
+    int64_t tempSustainMs_ = 0;
+    int64_t batSustainMs_ = 0;
+    int64_t lastAlertTickMs_ = 0;
+    int64_t lastEvalTickMs_ = 0;
+    AlertCallback onAlert_;
 
     mutable std::mutex subMutex_;
     struct Subscriber {

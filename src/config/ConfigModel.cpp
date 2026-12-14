@@ -59,6 +59,7 @@ JsonValue TaskbarConfig::ToJson() const {
     v.Set("surfaceStyle", static_cast<int>(surfaceStyle));
     v.Set("colorMode", static_cast<int>(colorMode));
     v.Set("graphStyle", static_cast<int>(graphStyle));
+    v.Set("targetMonitorIndex", targetMonitorIndex);
     v.Set("offsetXPx", offsetXPx);
     v.Set("offsetYPx", offsetYPx);
     v.Set("hideInFullscreen", hideInFullscreen);
@@ -109,6 +110,7 @@ TaskbarConfig TaskbarConfig::FromJson(const JsonValue& v) {
     if (v.Has("surfaceStyle")) tc.surfaceStyle = static_cast<TaskbarSurfaceStyle>(std::clamp(v.Get("surfaceStyle").AsInt(0), 0, 3));
     if (v.Has("colorMode")) tc.colorMode = static_cast<TaskbarColorMode>(std::clamp(v.Get("colorMode").AsInt(0), 0, 3));
     if (v.Has("graphStyle")) tc.graphStyle = static_cast<TaskbarGraphStyle>(std::clamp(v.Get("graphStyle").AsInt(6), 0, 6));
+    if (v.Has("targetMonitorIndex")) tc.targetMonitorIndex = std::clamp(v.Get("targetMonitorIndex").AsInt(0), 0, 15);
     if (v.Has("offsetXPx")) tc.offsetXPx = std::clamp(v.Get("offsetXPx").AsInt(0), -400, 400);
     if (v.Has("offsetYPx")) tc.offsetYPx = std::clamp(v.Get("offsetYPx").AsInt(0), -60, 60);
     if (v.Has("hideInFullscreen")) tc.hideInFullscreen = v.Get("hideInFullscreen").AsBool(true);
@@ -132,6 +134,7 @@ JsonValue FloatingConfig::ToJson() const {
     v.Set("widthPx", widthPx);
     v.Set("heightPx", heightPx);
     v.Set("rememberPosition", rememberPosition);
+    v.Set("clickThrough", clickThrough);
     JsonValue mods = JsonValue::MakeArray();
     for (bool b : moduleEnabled) mods.Push(b);
     v.Set("moduleEnabled", std::move(mods));
@@ -156,6 +159,7 @@ FloatingConfig FloatingConfig::FromJson(const JsonValue& v) {
     if (v.Has("widthPx")) f.widthPx = std::clamp(v.Get("widthPx").AsInt(300), 180, 900);
     if (v.Has("heightPx")) f.heightPx = std::clamp(v.Get("heightPx").AsInt(210), 90, 700);
     if (v.Has("rememberPosition")) f.rememberPosition = v.Get("rememberPosition").AsBool(true);
+    if (v.Has("clickThrough")) f.clickThrough = v.Get("clickThrough").AsBool(false);
     const auto& mods = v.Get("moduleEnabled");
     if (mods.IsArray()) {
         for (size_t i = 0; i < std::min(f.moduleEnabled.size(), mods.AsArray().size()); ++i) {
@@ -174,6 +178,7 @@ JsonValue GeneralConfig::ToJson() const {
     v.Set("language", language);
     v.Set("firstLaunchCompleted", firstLaunchCompleted);
     v.Set("sidebarCollapsed", sidebarCollapsed);
+    v.Set("globalHotkeys", globalHotkeys);
     return v;
 }
 
@@ -187,6 +192,7 @@ GeneralConfig GeneralConfig::FromJson(const JsonValue& v) {
     if (v.Has("language")) g.language = v.Get("language").AsString("en-US");
     if (v.Has("firstLaunchCompleted")) g.firstLaunchCompleted = v.Get("firstLaunchCompleted").AsBool(false);
     if (v.Has("sidebarCollapsed")) g.sidebarCollapsed = v.Get("sidebarCollapsed").AsBool(false);
+    if (v.Has("globalHotkeys")) g.globalHotkeys = v.Get("globalHotkeys").AsBool(true);
     return g;
 }
 
@@ -211,6 +217,33 @@ ThemeConfig ThemeConfig::FromJson(const JsonValue& v) {
     if (v.Has("scheduleLightHour")) t.scheduleLightHour = std::clamp(v.Get("scheduleLightHour").AsInt(7), 0, 23);
     if (v.Has("scheduleDarkHour")) t.scheduleDarkHour = std::clamp(v.Get("scheduleDarkHour").AsInt(19), 0, 23);
     return t;
+}
+
+JsonValue AlertConfig::ToJson() const {
+    JsonValue v = JsonValue::MakeObject();
+    v.Set("enabled", enabled);
+    v.Set("cpuThresholdPct", cpuThresholdPct);
+    v.Set("ramThresholdPct", ramThresholdPct);
+    v.Set("tempThresholdC", tempThresholdC);
+    v.Set("batteryLowPct", batteryLowPct);
+    v.Set("sustainSeconds", sustainSeconds);
+    v.Set("trayNotifications", trayNotifications);
+    v.Set("taskbarFlash", taskbarFlash);
+    return v;
+}
+
+AlertConfig AlertConfig::FromJson(const JsonValue& v) {
+    AlertConfig a;
+    if (!v.IsObject()) return a;
+    if (v.Has("enabled")) a.enabled = v.Get("enabled").AsBool(false);
+    if (v.Has("cpuThresholdPct")) a.cpuThresholdPct = std::clamp(v.Get("cpuThresholdPct").AsInt(90), 50, 99);
+    if (v.Has("ramThresholdPct")) a.ramThresholdPct = std::clamp(v.Get("ramThresholdPct").AsInt(90), 50, 99);
+    if (v.Has("tempThresholdC")) a.tempThresholdC = std::clamp(v.Get("tempThresholdC").AsInt(85), 55, 105);
+    if (v.Has("batteryLowPct")) a.batteryLowPct = std::clamp(v.Get("batteryLowPct").AsInt(20), 5, 50);
+    if (v.Has("sustainSeconds")) a.sustainSeconds = std::clamp(v.Get("sustainSeconds").AsInt(5), 1, 60);
+    if (v.Has("trayNotifications")) a.trayNotifications = v.Get("trayNotifications").AsBool(true);
+    if (v.Has("taskbarFlash")) a.taskbarFlash = v.Get("taskbarFlash").AsBool(true);
+    return a;
 }
 
 JsonValue AdvancedConfig::ToJson() const {
@@ -259,6 +292,7 @@ JsonValue AppConfig::ToJson() const {
     mon.Set("selectedNetworkAdapterId", monitoring.selectedNetworkAdapterId);
     v.Set("monitoring", std::move(mon));
 
+    v.Set("alerts", alerts.ToJson());
     v.Set("advanced", advanced.ToJson());
     return v;
 }
@@ -292,6 +326,7 @@ AppConfig AppConfig::FromJson(const JsonValue& v) {
         if (mon.Has("selectedNetworkAdapterId")) c.monitoring.selectedNetworkAdapterId = mon.Get("selectedNetworkAdapterId").AsString("auto");
     }
 
+    if (v.Has("alerts")) c.alerts = AlertConfig::FromJson(v.Get("alerts"));
     if (v.Has("advanced")) c.advanced = AdvancedConfig::FromJson(v.Get("advanced"));
     return c;
 }

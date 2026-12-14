@@ -5,6 +5,7 @@
 #include "../graphics/D2DContext.h"
 #include "../graphics/GraphRenderer.h"
 #include "../graphics/VectorIcons.h"
+#include "../taskbar/TaskbarMonitorWindow.h"
 #include "../taskbar/TaskbarRenderer.h"
 #include "../typography/TypographyEngine.h"
 
@@ -197,7 +198,7 @@ float DashboardPages::RenderTaskbar(ID2D1RenderTarget* rt, float x, float y, flo
     curY += 110.0f;
 
     // 3. LAYOUT, BLENDING, COLOR & GRAPH CONTROLS
-    D2D1_RECT_F layCard = D2D1::RectF(x, curY, x + w, curY + 468.0f);
+    D2D1_RECT_F layCard = D2D1::RectF(x, curY, x + w, curY + 506.0f);
     UiToolkit::DrawCard(rt, layCard, st.activeTheme);
     float ly = curY + 12.0f;
     if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 16, ly, x + w - 16, ly + 34),
@@ -351,7 +352,17 @@ float DashboardPages::RenderTaskbar(ID2D1RenderTarget* rt, float x, float y, flo
         tb = TaskbarConfig();
         if (st.onConfigChanged) st.onConfigChanged();
     }
-    curY += 480.0f;
+    ly += 38.0f;
+
+    auto displayLabels = TaskbarMonitorWindow::EnumerateDisplayLabels();
+    int monIdx = std::clamp(tb.targetMonitorIndex, 0, static_cast<int>(displayLabels.size()) - 1);
+    UiToolkit::DrawLabel(rt, L"Target Display", D2D1::RectF(x + 16, ly, x + 170, ly + 30), st.activeTheme.palette.foreground, ds, 9.5f, 500);
+    UiToolkit::DrawDropdown(rt, 2009, D2D1::RectF(x + 175, ly, x + w - 16, ly + 30),
+        displayLabels, monIdx, st.activeTheme, st.config->typography, in, [&tb, &st](int idx) {
+            tb.targetMonitorIndex = idx;
+            if (st.onConfigChanged) st.onConfigChanged();
+        });
+    curY += 518.0f;
 
     // 4. MODULE ORDER & PER-MODULE SUB-METRICS EDITOR
     const float modCardH = 54.0f + static_cast<float>(tb.modules.size()) * 48.0f;
@@ -424,7 +435,7 @@ float DashboardPages::RenderFloating(ID2D1RenderTarget* rt, float x, float y, fl
     auto& fl = st.config->floating;
     const auto& ds = st.config->typography.ResolveFor(FontTarget::Dashboard);
 
-    D2D1_RECT_F card = D2D1::RectF(x, curY, x + w, curY + 340.0f);
+    D2D1_RECT_F card = D2D1::RectF(x, curY, x + w, curY + 378.0f);
     UiToolkit::DrawCard(rt, card, st.activeTheme);
     float cy = curY + 14.0f;
 
@@ -492,7 +503,11 @@ float DashboardPages::RenderFloating(ID2D1RenderTarget* rt, float x, float y, fl
         fl.posY = 48;
         changed();
     }
-    return curY + 350.0f;
+    if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 206, cy, x + w - 16, cy + 30),
+            L"Click-Through Gaming HUD (Ctrl+Alt+O)", L"", fl.clickThrough, st.activeTheme, st.config->typography, in)) {
+        changed();
+    }
+    return curY + 388.0f;
 }
 
 float DashboardPages::RenderThemes(ID2D1RenderTarget* rt, float x, float y, float w, DashboardState& st, UiInputState& in) {
@@ -771,7 +786,7 @@ float DashboardPages::RenderSettings(ID2D1RenderTarget* rt, float x, float y, fl
     auto changed = [&]() { if (st.onConfigChanged) st.onConfigChanged(); };
 
     if (st.settingsTab == SettingsSubTab::General) {
-        D2D1_RECT_F card = D2D1::RectF(x, curY, x + w, curY + 238.0f);
+        D2D1_RECT_F card = D2D1::RectF(x, curY, x + w, curY + 280.0f);
         UiToolkit::DrawCard(rt, card, st.activeTheme);
         float gy = curY + 14.0f;
         if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 16, gy, x + w - 16, gy + 36),
@@ -795,6 +810,10 @@ float DashboardPages::RenderSettings(ID2D1RenderTarget* rt, float x, float y, fl
                 st.config->general.minimizeToTray, st.activeTheme, st.config->typography, in)) changed();
         gy += 42.0f;
         if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 16, gy, x + w - 16, gy + 36),
+                L"Global Keyboard Shortcuts", L"Ctrl+Alt+B Dashboard \u00B7 Ctrl+Alt+M Taskbar \u00B7 Ctrl+Alt+F Floating \u00B7 Ctrl+Alt+O HUD",
+                st.config->general.globalHotkeys, st.activeTheme, st.config->typography, in)) changed();
+        gy += 42.0f;
+        if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 16, gy, x + w - 16, gy + 36),
                 L"Low-End / Eco Performance Mode", L"Reduces polling rate (>=2s), disables Bezier graph curves/timers, and limits disk icon reads",
                 st.config->monitoring.lowEndMode, st.activeTheme, st.config->typography, in)) {
             st.statusBanner = st.config->monitoring.lowEndMode
@@ -805,7 +824,7 @@ float DashboardPages::RenderSettings(ID2D1RenderTarget* rt, float x, float y, fl
         if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 16, gy, x + w - 16, gy + 36),
                 L"Check for Updates", L"Allow manual update checks on demand (zero background telemetry)",
                 st.config->general.checkUpdates, st.activeTheme, st.config->typography, in)) changed();
-        return curY + 238.0f;
+        return curY + 280.0f;
     }
 
     if (st.settingsTab == SettingsSubTab::Fonts) {
@@ -1036,7 +1055,49 @@ float DashboardPages::RenderSettings(ID2D1RenderTarget* rt, float x, float y, fl
         if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 16, my, x + w - 16, my + 32), L"Monitor Storage", L"", m.enableStorage, st.activeTheme, st.config->typography, in)) changed(); my += 34.0f;
         if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 16, my, x + w - 16, my + 32), L"Monitor Processes (Task Manager)", L"", m.enableProcesses, st.activeTheme, st.config->typography, in)) changed(); my += 34.0f;
         if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 16, my, x + w - 16, my + 32), L"Monitor Power Consumption (RAPL / NVML)", L"", m.enablePower, st.activeTheme, st.config->typography, in)) changed();
-        return curY + 368.0f;
+
+        // Resource Alerts card
+        const float alertY = curY + 382.0f;
+        const float alertH = 232.0f;
+        UiToolkit::DrawCard(rt, D2D1::RectF(x, alertY, x + w, alertY + alertH), st.activeTheme);
+        float ay = alertY + 14.0f;
+        auto& al = st.config->alerts;
+        if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 16, ay, x + w - 16, ay + 34),
+                L"Enable Threshold Resource Alerts", L"Notify when sustained CPU, RAM, Temperature, or Low Battery thresholds are exceeded",
+                al.enabled, st.activeTheme, st.config->typography, in)) changed();
+        ay += 38.0f;
+        if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 16, ay, x + w - 16, ay + 30),
+                L"Windows Tray Balloon Notifications", L"Show native tray notification when sustained alerts trigger (60s cooldown)",
+                al.trayNotifications, st.activeTheme, st.config->typography, in)) changed();
+        ay += 34.0f;
+        float cpuTh = static_cast<float>(al.cpuThresholdPct);
+        if (UiToolkit::DrawSlider(rt, 5402, D2D1::RectF(x + 16, ay, x + w - 16, ay + 28),
+                L"CPU Alert Threshold", cpuTh, 50.0f, 100.0f, L"%", 0, st.activeTheme, st.config->typography, in)) {
+            al.cpuThresholdPct = static_cast<int>(cpuTh);
+            changed();
+        }
+        ay += 32.0f;
+        float ramTh = static_cast<float>(al.ramThresholdPct);
+        if (UiToolkit::DrawSlider(rt, 5403, D2D1::RectF(x + 16, ay, x + w - 16, ay + 28),
+                L"RAM Alert Threshold", ramTh, 50.0f, 100.0f, L"%", 0, st.activeTheme, st.config->typography, in)) {
+            al.ramThresholdPct = static_cast<int>(ramTh);
+            changed();
+        }
+        ay += 32.0f;
+        float tempTh = static_cast<float>(al.tempThresholdC);
+        if (UiToolkit::DrawSlider(rt, 5404, D2D1::RectF(x + 16, ay, x + w - 16, ay + 28),
+                L"Temperature Alert Threshold", tempTh, 55.0f, 100.0f, L" \u00B0C", 0, st.activeTheme, st.config->typography, in)) {
+            al.tempThresholdC = static_cast<int>(tempTh);
+            changed();
+        }
+        ay += 32.0f;
+        float batTh = static_cast<float>(al.batteryLowPct);
+        if (UiToolkit::DrawSlider(rt, 5405, D2D1::RectF(x + 16, ay, x + w - 16, ay + 28),
+                L"Low Battery Alert Threshold", batTh, 5.0f, 50.0f, L"%", 0, st.activeTheme, st.config->typography, in)) {
+            al.batteryLowPct = static_cast<int>(batTh);
+            changed();
+        }
+        return alertY + alertH;
     }
 
     // Advanced tab

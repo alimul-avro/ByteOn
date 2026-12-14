@@ -44,6 +44,12 @@ enum class SettingsSubTab : uint8_t {
     Advanced = 6
 };
 
+enum class ProcessesSubTab : uint8_t {
+    Running = 0,
+    Startup = 1,
+    Services = 2
+};
+
 struct DashboardState {
     HWND hwnd = nullptr;
     DashboardPage activePage = DashboardPage::Overview;
@@ -60,12 +66,17 @@ struct DashboardState {
     ProcessSortBy processSortBy = ProcessSortBy::Cpu;
     bool processSortDesc = true;
     int processFilterMode = 0; // 0 = All, 1 = Active CPU (>0.1%), 2 = High Memory (>100 MB)
+    ProcessesSubTab processesTab = ProcessesSubTab::Running;
     bool processGroupByApp = true;
     std::wstring processSearchQuery;
     std::wstring selectedProcessGroupKey;
     std::unordered_set<std::wstring> expandedProcessGroups;
     uint32_t selectedProcessPid = 0;
+    int serviceFilterMode = 0; // 0 = All, 1 = Running Only
     bool previewLightTaskbar = false;
+    bool hasPendingSettings = false;
+    bool isRecordingBenchmark = false;
+    size_t recordedBenchmarkSamples = 0;
 
     AppConfig* config = nullptr;
     ThemeEngine* themeEngine = nullptr;
@@ -74,11 +85,15 @@ struct DashboardState {
     std::shared_ptr<const SystemSnapshot> snapshot;
 
     std::function<void()> onConfigChanged;
+    std::function<void()> onApplySettings;
+    std::function<void()> onDiscardSettings;
+    std::function<void()> onRestoreDefaultSettings;
     std::function<void(const std::string&)> onApplyProfile;
     std::function<void(const std::string&)> onApplyPreset;
     std::function<void()> onResetDefaults;
     std::function<void()> onExportDiagnostics;
     std::function<void()> onRequestProcessRefresh;
+    std::function<void()> onToggleBenchmarkRecord;
 };
 
 } // namespace byteon
