@@ -17,6 +17,7 @@ namespace byteon {
 namespace {
 constexpr const wchar_t* kHostWndClass = L"ByteOnAppCoordinatorClass";
 constexpr UINT WM_BYTEON_ALERT = WM_APP + 2;
+constexpr UINT WM_BYTEON_UPDATE_RESULT = WM_APP + 3;
 
 enum HotkeyId : int {
     HkShowDashboard = 101,
@@ -179,6 +180,7 @@ bool AppController::Initialize(HINSTANCE hInst, bool startMinimized, int initial
     ds.onToggleBenchmarkRecord = [this]() { ToggleBenchmarkRecording(); };
     ds.onExportDiagnostics = [this]() { ExportDiagnostics(); };
     ds.onRequestProcessRefresh = [this]() { monitoring_.RequestImmediateSample(); };
+    ds.onCheckUpdates = [this]() { StartUpdateCheck(true); };
 
     subToken_ = monitoring_.Subscribe([this](const std::shared_ptr<const SystemSnapshot>&) {
         if (hostHwnd_ && IsWindow(hostHwnd_)) {
@@ -202,6 +204,10 @@ bool AppController::Initialize(HINSTANCE hInst, bool startMinimized, int initial
         config_.SaveToFile(configPath_);
     }
 
+    if (config_.general.checkUpdates) {
+        StartUpdateCheck(false);
+    }
+
     return true;
 }
 
@@ -217,6 +223,10 @@ int AppController::RunMessageLoop() {
 void AppController::Shutdown() {
     if (shuttingDown_) return;
     shuttingDown_ = true;
+
+    if (updateThread_.joinable()) {
+        updateThread_.join();
+    }
 
     if (subToken_ != 0) {
         monitoring_.Unsubscribe(subToken_);
@@ -663,6 +673,10 @@ LRESULT AppController::HandleHostMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         return 0;
     }
 
+    case WM_BYTEON_UPDATE_RESULT:
+        HandleUpdateCheckResult();
+        return 0;
+
     case WM_HOTKEY: {
         if (wParam == HkShowDashboard) {
             HWND dw = dashboardWnd_.GetHwnd();
@@ -715,6 +729,81 @@ LRESULT AppController::HandleHostMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         return 0;
     }
     return DefWindowProcW(hostHwnd_, msg, wParam, lParam);
+}
+
+void AppController::StartUpdateCheck(bool userInitiated) {
+    if (updateCheckRunning_.exchange(true)) return;
+    if (updateThread_.joinable()) updateThread_.join();
+    if (userInitiated) {
+        dashboardWnd_.State().statusBanner = L"Checking GitHub Releases for updates...";
+        dashboardWnd_.RefreshState();
+    }
+    updateThread_ = std::thread([this, userInitiated]() {
+        if (!userInitiated) {
+            for (int i = 0; i < 30 && !shuttingDown_; ++i) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            }
+        }
+        if (shuttingDown_) {
+            updateCheckRunning_.store(false);
+            return;
+        }
+        ReleaseUpdateInfo res = UpdateChecker::CheckLatestGitHubRelease("alimul-avro", "ByteOn", "1.0.0");
+        {
+            std::lock_guard<std::mutex> lk(updateMutex_);
+            pendingUpdateInfo_ = std::move(res);
+            pendingUpdateUserInitiated_ = userInitiated;
+        }
+        updateCheckRunning_.store(false);
+        if (!shuttingDown_ && hostHwnd_ && IsWindow(hostHwnd_)) {
+            PostMessageW(hostHwnd_, WM_BYTEON_UPDATE_RESULT, 0, 0);
+        }
+    });
+}
+
+void AppController::HandleUpdateCheckResult() {
+    ReleaseUpdateInfo info;
+    bool userInit = false;
+    {
+        std::lock_guard<std::mutex> lk(updateMutex_);
+        info = pendingUpdateInfo_;
+        userInit = pendingUpdateUserInitiated_;
+    }
+    if (!info.success) {
+        if (userInit) {
+            dashboardWnd_.State().statusBanner = info.error.empty() ? L"Update check failed." : info.error;
+            dashboardWnd_.RefreshState();
+        }
+        return;
+    }
+    if (!info.available) {
+        if (userInit) {
+            dashboardWnd_.State().statusBanner = L"ByteOn is up to date (v1.0.0).";
+            dashboardWnd_.RefreshState();
+        }
+        return;
+    }
+
+    std::wstring tagW = Utf8ToWide(info.latestTag);
+    dashboardWnd_.State().statusBanner = L"New version " + tagW + L" is available on GitHub!";
+    dashboardWnd_.RefreshState();
+
+    std::wstring prompt = L"A new version of ByteOn (" + tagW + L") is available on GitHub Releases.\n\n"
+        L"Would you like to download and install the update now?";
+    HWND owner = (dashboardWnd_.GetHwnd() && IsWindowVisible(dashboardWnd_.GetHwnd())) ? dashboardWnd_.GetHwnd() : nullptr;
+    if (MessageBoxW(owner, prompt.c_str(), L"ByteOn Update Available", MB_YESNO | MB_ICONINFORMATION) == IDYES) {
+        if (!info.assetUrl.empty()) {
+            std::wstring localExe, dlErr;
+            if (UpdateChecker::DownloadAssetToTemp(info.assetUrl, info.assetName.empty() ? L"ByteOn-Setup.exe" : info.assetName, localExe, dlErr)) {
+                ShellExecuteW(nullptr, L"open", localExe.c_str(), L"/SILENT", nullptr, SW_SHOWNORMAL);
+                PostQuitMessage(0);
+                return;
+            }
+        }
+        if (!info.releaseUrl.empty()) {
+            ShellExecuteW(nullptr, L"open", info.releaseUrl.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        }
+    }
 }
 
 } // namespace byteon

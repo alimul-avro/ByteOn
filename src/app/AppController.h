@@ -10,7 +10,10 @@
 #include "../tray/TrayIconManager.h"
 #include "../tray/TrayPopoverWindow.h"
 #include "../monitoring/TelemetryRecorder.h"
+#include "../core/UpdateChecker.h"
+#include <atomic>
 #include <mutex>
+#include <thread>
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -42,6 +45,8 @@ private:
     void RestoreDefaultSettings();
     void ToggleBenchmarkRecording();
     void SyncHotkeys();
+    void StartUpdateCheck(bool userInitiated);
+    void HandleUpdateCheckResult();
     void ApplyProfile(const std::string& profileId, bool commitImmediately = true);
     void ApplyPreset(const std::string& presetId, bool commitImmediately = true);
     void ResetDefaults();
@@ -78,6 +83,12 @@ private:
     std::mutex alertMutex_;
     std::wstring pendingAlertTitle_;
     std::wstring pendingAlertBody_;
+
+    std::mutex updateMutex_;
+    ReleaseUpdateInfo pendingUpdateInfo_;
+    bool pendingUpdateUserInitiated_ = false;
+    std::atomic<bool> updateCheckRunning_{false};
+    std::thread updateThread_;
 
     bool shuttingDown_ = false;
     static constexpr UINT WM_BYTEON_SNAPSHOT = WM_APP + 10;

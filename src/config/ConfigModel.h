@@ -164,7 +164,7 @@ struct GeneralConfig {
     bool startWithWindows = false;
     bool startMinimized = false;
     bool minimizeToTray = true;
-    bool checkUpdates = false;
+    bool checkUpdates = true;
     std::string language = "en-US";
     bool firstLaunchCompleted = false;
     bool sidebarCollapsed = false;

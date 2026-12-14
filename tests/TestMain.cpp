@@ -1,6 +1,7 @@
 #include "../src/core/Json.h"
 #include "../src/core/RingBuffer.h"
 #include "../src/core/StartupManager.h"
+#include "../src/core/UpdateChecker.h"
 #include "../src/core/WinUtils.h"
 #include "../src/config/ConfigModel.h"
 #include "../src/config/PresetGallery.h"
@@ -826,6 +827,12 @@ int main(int argc, char** argv) {
         Check(csvOk && jsonOk && csvTxt && csvTxt->find("22.50") != std::string::npos &&
               jsonTxt && jsonTxt->find("\"sampleCount\": 2") != std::string::npos,
               "TelemetryRecorder exports valid CSV and JSON benchmark telemetry");
+
+        Check(UpdateChecker::IsNewerVersion("v1.0.1", "1.0.0") &&
+              UpdateChecker::IsNewerVersion("v1.2.0", "v1.0.9") &&
+              !UpdateChecker::IsNewerVersion("v1.0.0", "1.0.0") &&
+              !UpdateChecker::IsNewerVersion("v0.9.9", "1.0.0"),
+              "UpdateChecker::IsNewerVersion compares semantic GitHub release tags accurately");
     }
 
     std::cout << "=== Result: " << g_passed << " passed, " << g_failed << " failed ===\n";

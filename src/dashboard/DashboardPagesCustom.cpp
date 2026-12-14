@@ -821,9 +821,13 @@ float DashboardPages::RenderSettings(ID2D1RenderTarget* rt, float x, float y, fl
             changed();
         }
         gy += 42.0f;
-        if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 16, gy, x + w - 16, gy + 36),
-                L"Check for Updates", L"Allow manual update checks on demand (zero background telemetry)",
+        if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 16, gy, x + w - 210, gy + 36),
+                L"Automatic GitHub Updates", L"Check github.com/alimul-avro/ByteOn/releases/latest on startup",
                 st.config->general.checkUpdates, st.activeTheme, st.config->typography, in)) changed();
+        if (UiToolkit::DrawButton(rt, D2D1::RectF(x + w - 196, gy + 3, x + w - 16, gy + 33),
+                L"Check for Updates", st.activeTheme, st.config->typography, in, true, false, false, 8.6f)) {
+            if (st.onCheckUpdates) st.onCheckUpdates();
+        }
         return curY + 280.0f;
     }
 
@@ -1125,14 +1129,18 @@ float DashboardPages::RenderSettings(ID2D1RenderTarget* rt, float x, float y, fl
     return curY + 180.0f;
 }
 
-float DashboardPages::RenderAbout(ID2D1RenderTarget* rt, float x, float y, float w, DashboardState& st, UiInputState&) {
+float DashboardPages::RenderAbout(ID2D1RenderTarget* rt, float x, float y, float w, DashboardState& st, UiInputState& in) {
     const auto& ds = st.config->typography.ResolveFor(FontTarget::Dashboard);
     D2D1_RECT_F card = D2D1::RectF(x, y, x + w, y + 320.0f);
     UiToolkit::DrawCard(rt, card, st.activeTheme);
 
     VectorIcons::DrawByteOnMark(rt, D2D1::RectF(x + 24, y + 24, x + 96, y + 96), true, true);
-    UiToolkit::DrawLabel(rt, L"ByteOn – System Monitor", D2D1::RectF(x + 114, y + 26, x + w - 24, y + 58),
+    UiToolkit::DrawLabel(rt, L"ByteOn – System Monitor", D2D1::RectF(x + 114, y + 26, x + w - 210, y + 58),
         st.activeTheme.palette.foreground, ds, 18.0f, 700);
+    if (UiToolkit::DrawButton(rt, D2D1::RectF(x + w - 196, y + 28, x + w - 24, y + 60),
+            L"Check for Updates", st.activeTheme, st.config->typography, in, true, false, false, 8.8f)) {
+        if (st.onCheckUpdates) st.onCheckUpdates();
+    }
     UiToolkit::DrawLabel(rt, L"Every Byte. Every Detail.   •   Version 1.0.0 (x64 Native Win32 + Direct2D)",
         D2D1::RectF(x + 114, y + 60, x + w - 24, y + 84), st.activeTheme.palette.accent, ds, 10.0f, 600);
 

@@ -23,6 +23,7 @@ set(BYTEON_CORE_SOURCES
     src/core/WinUtils.cpp
     src/core/SingleInstance.cpp
     src/core/StartupManager.cpp
+    src/core/UpdateChecker.cpp
     src/monitoring/MonitoringEngine.cpp
     src/monitoring/CpuMonitor.cpp
     src/monitoring/MemoryMonitor.cpp
@@ -83,6 +84,7 @@ target_link_libraries(byteon_core PUBLIC
     shlwapi
     uxtheme
     windowscodecs
+    winhttp
 )
 
 add_executable(ByteOn WIN32

@@ -93,6 +93,7 @@ struct DashboardState {
     std::function<void()> onResetDefaults;
     std::function<void()> onExportDiagnostics;
     std::function<void()> onRequestProcessRefresh;
+    std::function<void()> onCheckUpdates;
     std::function<void()> onToggleBenchmarkRecord;
 };
 
