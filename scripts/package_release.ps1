@@ -1,5 +1,9 @@
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
+$cmakeText = Get-Content (Join-Path $root "CMakeLists.txt") -Raw
+$versionMatch = [regex]::Match($cmakeText, "project[(]ByteOn VERSION ([0-9]+[.][0-9]+[.][0-9]+)")
+if (-not $versionMatch.Success) { throw "Could not read project version from CMakeLists.txt" }
+$version = $versionMatch.Groups[1].Value
 $buildDir = Join-Path $root "build"
 $distDir = Join-Path $root "dist"
 $stageDir = Join-Path $distDir "ByteOn-x64"
@@ -27,7 +31,7 @@ $portableStage = Join-Path $buildDir "portable_stage"
 if (Test-Path $portableStage) { Remove-Item -Recurse -Force $portableStage }
 Copy-Item -Recurse $stageDir $portableStage
 "portable" | Set-Content (Join-Path $portableStage "portable.flag") -Encoding ASCII
-$zipPath = Join-Path $distDir "ByteOn-1.0.0-win64-portable.zip"
+$zipPath = Join-Path $distDir "ByteOn-${version}-win64-portable.zip"
 if (Test-Path $zipPath) { Remove-Item -Force $zipPath }
 Compress-Archive -Path "$portableStage\*" -DestinationPath $zipPath -CompressionLevel Optimal
 
@@ -53,7 +57,7 @@ $buildSetupCmd | Set-Content $tmpCmd -Encoding ASCII
 cmd /c $tmpCmd
 if ($LASTEXITCODE -ne 0) { throw "ByteOnSetup build failed" }
 
-$setupOut = Join-Path $distDir "ByteOn-1.0.0-win64-setup.exe"
+$setupOut = Join-Path $distDir "ByteOn-${version}-win64-setup.exe"
 Copy-Item (Join-Path $buildDir "ByteOnSetup.exe") $setupOut -Force
 
 Write-Host "=== 6. Generating SHA-256 Checksums ==="

@@ -158,7 +158,7 @@ bool PerformInstall(const std::filesystem::path& installDir, bool startup, bool 
                 static_cast<DWORD>((val.size() + 1) * sizeof(wchar_t)));
         };
         setStr(L"DisplayName", L"ByteOn – System Monitor");
-        setStr(L"DisplayVersion", L"1.0.0");
+        setStr(L"DisplayVersion", BYTEON_VERSION_WSTR);
         setStr(L"Publisher", L"ByteOn");
         setStr(L"DisplayIcon", exePath.wstring() + L",0");
         setStr(L"InstallLocation", installDir.wstring());
@@ -209,7 +209,7 @@ LRESULT CALLBACK SetupWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         SendMessageW(hTitle, WM_SETFONT, reinterpret_cast<WPARAM>(st->fontTitle), TRUE);
 
         HWND hSub = CreateWindowW(L"STATIC",
-            L"Every Byte. Every Detail.  •  Version 1.0.0 (x64, Zero Drivers)",
+            L"Every Byte. Every Detail.  •  Version " BYTEON_VERSION_WSTR L" (x64, Zero Drivers)",
             WS_CHILD | WS_VISIBLE, 24, 48, 460, 20, hwnd, nullptr, nullptr, nullptr);
         SendMessageW(hSub, WM_SETFONT, reinterpret_cast<WPARAM>(st->fontUi), TRUE);
 

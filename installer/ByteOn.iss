@@ -4,13 +4,13 @@
 [Setup]
 AppId={{8D624912-3A55-4B21-9A74-B82E001C1001}
 AppName=ByteOn – System Monitor
-AppVersion=1.0.0
+AppVersion=1.0.2
 AppPublisher=ByteOn
 DefaultDirName={localappdata}\Programs\ByteOn
 DefaultGroupName=ByteOn System Monitor
 PrivilegesRequired=lowest
 OutputDir=..\dist
-OutputBaseFilename=ByteOn-1.0.0-win64-innosetup
+OutputBaseFilename=ByteOn-1.0.2-win64-innosetup
 SetupIconFile=..\branding\ico\byteon-installer.ico
 UninstallDisplayIcon={app}\ByteOn.exe
 Compression=lzma2/max

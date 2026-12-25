@@ -4,6 +4,7 @@
 #include "../core/SingleInstance.h"
 #include "../core/StartupManager.h"
 #include "../core/WinUtils.h"
+#include "../../resources/resource.h"
 
 #include <commdlg.h>
 #include <shellapi.h>
@@ -50,7 +51,7 @@ bool AppController::Initialize(HINSTANCE hInst, bool startMinimized, int initial
     configPath_ = dataDir_ / L"config.json";
 
     Logger::Instance().Init(dataDir_ / L"logs" / L"byteon.log", LogLevel::Info);
-    LOG_INFO("App", "Starting ByteOn System Monitor v1.0.0");
+    LOG_INFO("App", "Starting ByteOn System Monitor v" BYTEON_VERSION_UTF8);
 
     themeEngine_.SetCustomThemesDir(dataDir_ / L"themes");
     themeEngine_.LoadCustomThemes();
@@ -475,7 +476,7 @@ void AppController::ExportDiagnostics() {
     auto os = GetWindowsVersion();
     JsonValue diag = JsonValue::MakeObject();
     diag.Set("product", "ByteOn System Monitor");
-    diag.Set("version", "1.0.0.0");
+    diag.Set("version", BYTEON_VERSION_STR);
     diag.Set("osBuild", static_cast<int>(os.build));
     diag.Set("isWindows11", os.isWindows11);
     diag.Set("taskbarMode", taskbarWnd_.IsEmbeddedMode() ? "EmbeddedChild" : "DockedOverlay");
@@ -748,7 +749,7 @@ void AppController::StartUpdateCheck(bool userInitiated) {
             updateCheckRunning_.store(false);
             return;
         }
-        ReleaseUpdateInfo res = UpdateChecker::CheckLatestGitHubRelease("alimul-avro", "ByteOn", "1.0.0");
+        ReleaseUpdateInfo res = UpdateChecker::CheckLatestGitHubRelease("alimul-avro", "ByteOn", BYTEON_VERSION_UTF8);
         {
             std::lock_guard<std::mutex> lk(updateMutex_);
             pendingUpdateInfo_ = std::move(res);
@@ -778,7 +779,7 @@ void AppController::HandleUpdateCheckResult() {
     }
     if (!info.available) {
         if (userInit) {
-            dashboardWnd_.State().statusBanner = L"ByteOn is up to date (v1.0.0).";
+            dashboardWnd_.State().statusBanner = L"ByteOn is up to date (v" BYTEON_VERSION_WSTR L").";
             dashboardWnd_.RefreshState();
         }
         return;

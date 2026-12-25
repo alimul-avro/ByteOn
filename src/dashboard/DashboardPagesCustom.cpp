@@ -1,4 +1,5 @@
 #include "DashboardPages.h"
+#include "../../resources/resource.h"
 #include "../config/PresetGallery.h"
 #include "../core/StartupManager.h"
 #include "../core/WinUtils.h"
@@ -1141,7 +1142,7 @@ float DashboardPages::RenderAbout(ID2D1RenderTarget* rt, float x, float y, float
             L"Check for Updates", st.activeTheme, st.config->typography, in, true, false, false, 8.8f)) {
         if (st.onCheckUpdates) st.onCheckUpdates();
     }
-    UiToolkit::DrawLabel(rt, L"Every Byte. Every Detail.   •   Version 1.0.0 (x64 Native Win32 + Direct2D)",
+    UiToolkit::DrawLabel(rt, L"Every Byte. Every Detail.   •   Version " BYTEON_VERSION_WSTR L" (x64 Native Win32 + Direct2D)",
         D2D1::RectF(x + 114, y + 60, x + w - 24, y + 84), st.activeTheme.palette.accent, ds, 10.0f, 600);
 
     std::wstring body =

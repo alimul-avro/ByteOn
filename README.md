@@ -82,8 +82,8 @@ Inspired by and completely modernizing [TrafficMonitor](https://github.com/zhong
 - **Runtime Dependencies:** None (native Win32 + Direct2D, zero `.NET`, zero kernel drivers)
 
 ### Quick Start
-- **Installer (`dist/ByteOn-1.0.0-win64-setup.exe`):** Clean per-user Win32 installer (no administrator elevation required, preserves existing configuration on upgrade, creates Start Menu shortcut, optional Startup registration, clean `ByteOnUninstall.exe`).
-- **Portable (`dist/ByteOn-1.0.0-win64-portable.zip`):** Extract anywhere and run `ByteOn.exe`. Includes `portable.flag` so config, profiles, themes, and logs stay inside `./data/`.
+- **Installer (`dist/ByteOn-1.0.2-win64-setup.exe`):** Clean per-user Win32 installer (no administrator elevation required, preserves existing configuration on upgrade, creates Start Menu shortcut, optional Startup registration, clean `ByteOnUninstall.exe`).
+- **Portable (`dist/ByteOn-1.0.2-win64-portable.zip`):** Extract anywhere and run `ByteOn.exe`. Includes `portable.flag` so config, profiles, themes, and logs stay inside `./data/`.
 
 ---
 

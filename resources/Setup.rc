@@ -21,7 +21,7 @@ BEGIN
             VALUE "FileVersion", BYTEON_VERSION_STR
             VALUE "InternalName", "ByteOnSetup"
             VALUE "LegalCopyright", "Copyright (c) 2026 ByteOn Project Contributors"
-            VALUE "OriginalFilename", "ByteOn-1.0.0-win64-setup.exe"
+            VALUE "OriginalFilename", "ByteOn-1.0.2-win64-setup.exe"
             VALUE "ProductName", "ByteOn System Monitor"
             VALUE "ProductVersion", BYTEON_VERSION_STR
         END
