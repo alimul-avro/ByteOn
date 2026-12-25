@@ -1,119 +1,144 @@
 <p align="center">
-  <img src="branding/png/byteon-banner-1200x400.png" alt="ByteOn – System Monitor Banner" width="800">
+  <img src="branding/png/byteon-banner-1200x400.png" alt="ByteOn – System Monitor" width="820">
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011%20x64-0078D4?style=flat-square&logo=windows" alt="Windows 10 / 11 x64">
-  <img src="https://img.shields.io/badge/Language-C%2B%2B20%20%2B%20Direct2D-00599C?style=flat-square&logo=cplusplus" alt="C++20 + Direct2D">
-  <img src="https://img.shields.io/badge/Kernel%20Drivers-Zero%20(.sys%20Free)-16A34A?style=flat-square" alt="Zero Kernel Drivers">
-  <img src="https://img.shields.io/badge/Tests-102%20Passed-22C55E?style=flat-square" alt="102 Tests Passing">
+  <strong>Every Byte. Every Detail.</strong><br>
+  A lightweight, native <strong>C++20 + Direct2D</strong> Windows taskbar hardware monitor, power meter and grouped Task Manager.<br>
+  Zero kernel drivers. Zero .NET. Windows 10 and 11 (x64).
+</p>
+
+<p align="center">
+  <a href="https://github.com/alimul-avro/ByteOn/releases/latest"><img src="https://img.shields.io/github/v/release/alimul-avro/ByteOn?style=flat-square&label=latest%20release&color=0078D4" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011%20x64-0078D4?style=flat-square&logo=windows11&logoColor=white" alt="Windows 10 and 11 x64">
+  <img src="https://img.shields.io/badge/Language-C%2B%2B20%20%2B%20Direct2D-00599C?style=flat-square&logo=cplusplus&logoColor=white" alt="C++20 and Direct2D">
+  <img src="https://img.shields.io/badge/Kernel%20Drivers-Zero%20(.sys%20Free)-16A34A?style=flat-square" alt="Zero kernel drivers">
+  <img src="https://img.shields.io/badge/Tests-102%20Passed-22C55E?style=flat-square" alt="102 tests passing">
   <img src="https://img.shields.io/badge/License-Anti--996%20v1.0-6366F1?style=flat-square" alt="Anti-996 License v1.0">
 </p>
 
-# ByteOn – System Monitor
-
-**Every Byte. Every Detail.**
-
----
-
-## What Is ByteOn?
-
-**ByteOn – System Monitor** is a lightweight, native **C++20 + Direct2D** hardware monitor, taskbar telemetry widget, power meter, and task manager built for **Windows 10 and Windows 11 (x64)**.
-
-Instead of relying on heavy web runtimes (`.NET` / Electron / WebView2) or high-risk kernel drivers like `WinRing0.sys`, ByteOn uses strictly documented **Windows user-mode APIs** and hardware-accelerated Direct2D rendering to give you real-time visibility into your PC straight from your Windows taskbar — including an **eco-optimized Low-End Mode** designed to stay snappy on older dual-core laptops and HDDs.
-
-Inspired by and completely modernizing [TrafficMonitor](https://github.com/zhongyang219/TrafficMonitor), ByteOn unifies customizable taskbar monitoring, live RAPL/NVML wattage telemetry, battery health analytics, and a grouped Task Manager with instant search and app icons in one fast native binary.
-
----
-
-## Screenshots
-
-### System Overview & Windows Taskbar Showcase
 <p align="center">
-  <img src="docs/screenshots/qa_dashboard_overview.png" alt="ByteOn System Overview" width="820">
-</p>
-<p align="center">
-  <img src="docs/screenshots/qa_taskbar_themes.png" alt="ByteOn Taskbar Monitor Variations" width="820">
+  <a href="https://github.com/alimul-avro/ByteOn/releases/latest"><img src="https://img.shields.io/badge/Download%20installer-0078D4?style=for-the-badge&logo=windows11&logoColor=white" alt="Download ByteOn installer"></a>
+  <a href="https://github.com/alimul-avro/ByteOn/releases/latest"><img src="https://img.shields.io/badge/Download%20portable%20ZIP-16A34A?style=for-the-badge&logo=windows11&logoColor=white" alt="Download ByteOn portable ZIP"></a>
+  <a href="https://github.com/alimul-avro/ByteOn/releases/latest"><img src="https://img.shields.io/badge/Verify-SHA256SUMS.txt-475569?style=for-the-badge&logo=shield&logoColor=white" alt="Verify with SHA256SUMS.txt"></a>
 </p>
 
-### Grouped Task Manager (`Processes`) & Power Consumption (`Power`)
 <p align="center">
-  <img src="docs/screenshots/qa_dashboard_processes.png" alt="ByteOn Grouped Task Manager with Search and App Icons" width="48%">
-  &nbsp;
-  <img src="docs/screenshots/qa_dashboard_power.png" alt="ByteOn Power Consumption View" width="48%">
+  <sub>v1.0.2 &nbsp;·&nbsp; Windows 10 / 11 x64 &nbsp;·&nbsp; 102 automated checks &nbsp;·&nbsp; Per-user installer, no admin required &nbsp;·&nbsp; Zero kernel drivers, zero .NET</sub>
 </p>
 
 ---
 
-## Key Features
+## Screenshots — from the running app
 
-- **Windows Taskbar Monitor (Primary Experience)**
-  - **7 Independent Modules:** CPU, RAM, GPU, Network, Battery (auto-hidden on desktops), Storage, and **Power** (`PWR` total Watts, optional CPU/GPU breakdown, mini sparkline, and rich hover tooltip).
-  - **Multi-Monitor Selection:** Dock seamlessly on your primary Windows taskbar (`Shell_TrayWnd`) or pick any secondary monitor taskbar (`Shell_SecondaryTrayWnd`) via `Target Display`.
-  - **TrafficMonitor-Style Blending & Text Modes:** Choose from `Seamless Blend (TrafficMonitor)` (transparent over Windows 10/11 taskbar), `Frosted Glass Pill`, `Solid Theme Card`, or `Accent Underline Bar`, paired with `Metric Colored`, `Theme Foreground`, `Adaptive Taskbar Ink`, or `Threshold Heatmap` text modes.
-  - **7 Graph Variations & 11 Layouts:** Display `Backdrop Bars (Low/High)` in the number background, `Inline Progress Meter`, `Backdrop Fill Graph`, `Mini Equalizer Bars`, `Sparkline Area`, `Sparkline Line`, or `None` alongside Minimal through Custom layouts, with quick Dark/Light Win11 taskbar preview, inline font sizing/bold controls, and automatic `TaskbarCreated` Explorer recovery.
-- **Processes, Startup & Windows Services (`Processes` Page)**
-  - **Smart App Grouping & Controls:** Automatically groups multi-process apps (e.g., `Antigravity (9)`, `chrome (35)`) under their root parent process with summed CPU %, RAM, Disk I/O, threads, and live active **Net** TCP/UDP socket counts (`GetExtendedTcpTable` / `GetExtendedUdpTable`). Expand `▸` to inspect workers, change process **Priority** (`Normal`, `Above`, `High`, `Below`, `Idle`), **Pause / Resume**, or click **`End All`** to close parent + workers cleanly.
-  - **Startup Apps & Services Manager:** Built-in sub-tabs to inspect and toggle `HKCU\Run` / `StartupApproved` startup entries and start/stop Windows services (`SCManager`).
-  - **Instant Search (`Ctrl+F`) & Real App Icons:** Real-time search by app name, executable, path, or PID, backed by cached 16×16 Windows shell icons (`ProcessIconCache`) and protected kernel/self-PID guards.
-- **Power Telemetry & Benchmark Recorder (`Power` Page)**
-  - **CPU & GPU Power:** Intel/AMD RAPL rails via PDH `\Energy Meter(*)\Power`, NVIDIA NVML/NVAPI discrete GPU telemetry, Intel iGPU `PP1` fallback, ACPI Power Meter, Battery discharge, and cumulative `Wh` energy.
-  - **Telemetry Benchmark Recorder:** One-click **`Record Benchmark (CSV)`** captures hardware snapshots (CPU, CPU Temp, RAM, GPU, Network Mbps, Total Watts, Battery %) and exports clean CSV or JSON files.
-- **Threshold Alerts, Quick Tray Popover, Floating HUD & Hotkeys**
-  - **Sustained Resource Alerts:** Configurable CPU %, RAM %, Temperature °C, and Low Battery % alerts trigger native Windows tray notifications (with 60s cooldown) and visual alert status in Taskbar/Tray.
-  - **Quick Tray Popover & Floating Gaming HUD:** Left-clicking the tray icon opens a live Direct2D summary popover with Top 3 apps and instant toggles; Floating Monitor includes **`Click-Through Gaming HUD`** (`WS_EX_TRANSPARENT`).
-  - **Global Shortcuts & Staged Settings Bar:** System-wide hotkeys (`Ctrl+Alt+B` Dashboard, `Ctrl+Alt+M` Taskbar, `Ctrl+Alt+F` Floating, `Ctrl+Alt+O` Click-Through) plus scrollable popups and a sticky **Apply / Discard / Restore Defaults** bar whenever any setting changes.
-- **Universal PC Optimization Stack**
-  - Bounded `IDWriteTextLayout` & measurement caches (`TypographyEngine`), zero-allocation ring-buffer snapshots (`RingBuffer::CopyRecent`), dirty-signature taskbar frame skipping (skips `BeginDraw` / `UpdateLayeredWindow` when pixels are unchanged), event-driven `SetWinEventHook` fullscreen detection, `ERROR_ACCESS_DENIED` PID caching, and **Eco / Low-End Mode** for older dual-core laptops & HDDs.
-- **27 Built-in Themes, Typography & Hover Effects**
-  - 7 Light, 7 Dark, 8 Colorful, and 5 Special themes + HEX/RGB Custom Theme Editor, 8 coordinated visual presets, 7 switchable profiles (JSON import/export), DirectWrite per-module font selection, 10 hover effects, and rounded Direct2D hover tooltips.
-- **Zero-Driver Hardware & Battery Engine**
-  - Uses strictly documented Windows user-mode APIs (`GetSystemTimes`, `NtQuerySystemInformation`, `CallNtPowerInformation`, `GlobalMemoryStatusEx`, `DXGI`, `PDH`, `GetIfTable2`, `SetupAPI` + `IOCTL_BATTERY_*`, `Toolhelp32`/`PSAPI`).
-  - Completely eliminates legacy `WinRing0.sys` (`TrafficMonitor.sys`) and `.NET Framework` bridges.
-  - Real laptop battery health (`Full Charge / Design × 100`), wear (`100 - Health`), cycle count, discharge rate, time on battery, and event-driven charging history (`battery_history.json`).
-- **Collapsible 14-Page Dashboard, Floating Monitor, Tray & Startup**
-  - Starts directly on the **Processes** tab with a collapsible navigation sidebar (`«`/`»` rail with hover icon labels), 14 Direct2D pages (`Processes`, `Overview`, `Power`, `CPU`, `Memory`, `GPU`, `Network`, `Storage`, `Battery`, `Taskbar`, `Floating Monitor`, `Themes`, `Settings`, `About`), always-on-top Floating Desktop Monitor, adaptive light/dark System Tray icon, **Start with Windows**, and **Start Minimized** (`--minimized`).
+| System overview | Processes — grouped Task Manager |
+| :---: | :---: |
+| ![ByteOn system overview](docs/screenshots/qa_dashboard_overview.png) | ![ByteOn grouped Task Manager with search and app icons](docs/screenshots/qa_dashboard_processes.png) |
+| **Power & telemetry** | **Themes** |
+| ![ByteOn power consumption view](docs/screenshots/qa_dashboard_power.png) | ![ByteOn themes page](docs/screenshots/qa_dashboard_themes.png) |
+
+<p align="center">
+  <img src="docs/screenshots/qa_taskbar_themes.png" width="820" alt="ByteOn taskbar monitor styles across themes">
+</p>
+
+<p align="center">
+  <sub>Taskbar monitor styles — ByteOn rendered directly on the Windows 11 taskbar.</sub>
+</p>
 
 ---
 
-## System Requirements & Installation
+## Download & install
 
-- **OS:** Windows 10 or Windows 11 (x64)
-- **Runtime Dependencies:** None (native Win32 + Direct2D, zero `.NET`, zero kernel drivers)
+Get the newest build from **[GitHub Releases](https://github.com/alimul-avro/ByteOn/releases/latest)**. Every release ships an installer, a portable zip and `SHA256SUMS.txt`.
 
-### Quick Start
-- **Installer (`dist/ByteOn-1.0.2-win64-setup.exe`):** Clean per-user Win32 installer (no administrator elevation required, preserves existing configuration on upgrade, creates Start Menu shortcut, optional Startup registration, clean `ByteOnUninstall.exe`).
-- **Portable (`dist/ByteOn-1.0.2-win64-portable.zip`):** Extract anywhere and run `ByteOn.exe`. Includes `portable.flag` so config, profiles, themes, and logs stay inside `./data/`.
+### Installer (recommended) — `ByteOn-1.0.2-win64-setup.exe`
+
+- Clean per-user Win32 installer: no administrator elevation required.
+- Creates a Start Menu shortcut, offers optional **Start with Windows**, preserves your configuration on upgrade and includes `ByteOnUninstall.exe`.
+
+### Portable — `ByteOn-1.0.2-win64-portable.zip`
+
+- Extract anywhere and run `ByteOn.exe`. The zip includes `portable.flag`, so config, profiles, themes and logs stay inside `./data/`.
+
+### Verify your download
+
+`SHA256SUMS.txt` lists the SHA-256 hashes of both files.
+
+```powershell
+Get-FileHash .\ByteOn-1.0.2-win64-setup.exe -Algorithm SHA256
+Get-FileHash .\ByteOn-1.0.2-win64-portable.zip -Algorithm SHA256
+```
+
+Compare each output with the matching line in `SHA256SUMS.txt`.
+
+> **Already on v1.0.1?** That release's files were named and stamped `1.0.0` because the version was hardcoded in the build. Use **v1.0.2 or later** for version-correct files and update checks. The built-in GitHub Releases self-updater was introduced in v1.0.1.
+
+**Requirements:** Windows 10 or Windows 11 (x64). No runtime dependencies — native Win32 + Direct2D, zero .NET and zero kernel drivers.
 
 ---
 
-## Building from Source
+## Why ByteOn?
 
-Prerequisites: Visual Studio 2022 (Desktop development with C++ / Windows 10 or 11 SDK), CMake 3.22+, and Ninja.
+ByteOn modernizes [TrafficMonitor](https://github.com/zhongyang219/TrafficMonitor) for Windows 10 and 11. Instead of heavy web runtimes or high-risk kernel drivers like `WinRing0.sys`, it uses strictly documented **Windows user-mode APIs** and hardware-accelerated Direct2D rendering to put real-time hardware telemetry straight on your taskbar — including an **eco-optimized Low-End Mode** for older dual-core laptops and HDDs.
+
+### Highlights
+
+- **Windows taskbar monitor (primary experience).**
+  - **7 independent modules:** CPU, RAM, GPU, Network, Battery (auto-hidden on desktops), Storage and **Power** (`PWR` total watts, optional CPU/GPU breakdown, mini sparkline and hover tooltip).
+  - **Multi-monitor support:** dock on the primary taskbar (`Shell_TrayWnd`) or any secondary monitor taskbar (`Shell_SecondaryTrayWnd`).
+  - **Surface and text modes:** Seamless Blend (TrafficMonitor), Frosted Glass Pill, Solid Theme Card or Accent Underline Bar, paired with Metric Colored, Theme Foreground, Adaptive Taskbar Ink or Threshold Heatmap text.
+  - **7 graph variations and 11 layouts:** backdrop bars, inline progress meter, backdrop fill, mini equalizer bars, sparkline area/line or none — with Dark/Light Windows 11 taskbar preview, font size and bold controls, and automatic `TaskbarCreated` Explorer recovery.
+- **Processes, startup and Windows services.**
+  - Groups multi-process apps (for example `chrome (35)`) under their root parent with summed CPU %, RAM, disk I/O, threads and live TCP/UDP socket counts. Expand workers, change **Priority**, **Pause / Resume**, or **End All**.
+  - Sub-tabs for `HKCU\Run` / `StartupApproved` startup entries and Windows services (`SCManager`).
+  - Instant search (`Ctrl+F`) by name, executable, path or PID, with cached real 16×16 shell icons and protected kernel/self-PID guards.
+- **Power telemetry and benchmark recorder.**
+  - Intel/AMD RAPL rails via PDH `\Energy Meter(*)\Power`, NVIDIA NVML/NVAPI telemetry, Intel iGPU `PP1` fallback, ACPI power meter, battery discharge and cumulative `Wh` energy.
+  - One-click **`Record Benchmark (CSV)`** captures hardware snapshots (CPU, CPU temp, RAM, GPU, network Mbps, total watts, battery %) and exports CSV or JSON.
+- **Alerts, tray popover, floating HUD and hotkeys.**
+  - Configurable sustained CPU %, RAM %, temperature and low-battery alerts trigger native tray notifications with a 60-second cooldown.
+  - Left-click the tray icon for a live Direct2D summary popover with Top 3 apps and instant toggles; the floating monitor adds a **Click-Through Gaming HUD** (`WS_EX_TRANSPARENT`).
+  - Global hotkeys (`Ctrl+Alt+B` Dashboard, `Ctrl+Alt+M` Taskbar, `Ctrl+Alt+F` Floating, `Ctrl+Alt+O` Click-Through) and a sticky **Apply / Discard / Restore Defaults** bar whenever a setting changes.
+- **27 themes, typography and profiles.** 7 light, 7 dark, 8 colorful and 5 special themes, a HEX/RGB custom theme editor, 8 coordinated visual presets, 7 switchable profiles (JSON import/export), DirectWrite per-module fonts, 10 hover effects and rounded Direct2D tooltips.
+- **Zero-driver hardware and battery engine.** Strictly documented Windows user-mode APIs (`GetSystemTimes`, `NtQuerySystemInformation`, `CallNtPowerInformation`, `GlobalMemoryStatusEx`, DXGI, PDH, `GetIfTable2`, SetupAPI + `IOCTL_BATTERY_*`, Toolhelp32/PSAPI) — no `WinRing0.sys` and no `.NET Framework` bridge.
+  - Real laptop battery health (`Full Charge / Design × 100`), wear, cycle count, discharge rate, time on battery and event-driven charging history (`battery_history.json`).
+- **Performance-minded.** Bounded `IDWriteTextLayout` and measurement caches, zero-allocation ring-buffer snapshots, dirty-signature frame skipping (skips `BeginDraw` / `UpdateLayeredWindow` when pixels are unchanged), event-driven fullscreen detection, `ERROR_ACCESS_DENIED` PID caching and **Eco / Low-End Mode**.
+- **Collapsible 14-page dashboard.** Starts on **Processes** with a collapsible sidebar (`«`/`»` rail with hover labels): Processes, Overview, Power, CPU, Memory, GPU, Network, Storage, Battery, Taskbar, Floating Monitor, Themes, Settings and About — plus an always-on-top floating monitor, adaptive tray icon, **Start with Windows** and **Start Minimized** (`--minimized`).
+- **Stays current.** v1.0.1 added the automatic GitHub Releases self-updater; v1.0.2 aligns the version across the app UI, diagnostics, update check, installer metadata and packaging scripts, and the release workflow now reads the version from `CMakeLists.txt` and checks it against the pushed tag.
+
+---
+
+## Build from source
+
+**Prerequisites:** Visual Studio 2022 (Desktop development with C++ and the Windows 10 or 11 SDK), CMake 3.22+ and Ninja.
 
 ```bat
 scripts\build.cmd
 build\ByteOnTests.exe
 ```
 
-To package both the portable ZIP and LZMS installer with SHA-256 checksums:
+To package both the portable ZIP and the LZMS installer with SHA-256 checksums:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\package_release.ps1
 ```
 
-### Documentation
+## Documentation
 
-- [Build Instructions](docs/BUILD_INSTRUCTIONS.md)
-- [TrafficMonitor Audit Report](docs/AUDIT_REPORT.md)
-- [Security & Performance Audit](docs/SECURITY_AND_PERFORMANCE_AUDIT.md)
-- [Changelog](CHANGELOG.md)
-- [Contributing Guide](CONTRIBUTING.md)
-- [Security Policy](SECURITY.md)
-- [Code of Conduct](CODE_OF_CONDUCT.md)
+| Document | Purpose |
+| --- | --- |
+| [Build Instructions](docs/BUILD_INSTRUCTIONS.md) | Toolchain, build and packaging steps |
+| [Release Notes](docs/RELEASE_NOTES.md) | Version-by-version release notes |
+| [Changelog](CHANGELOG.md) | Complete change history |
+| [TrafficMonitor Audit Report](docs/AUDIT_REPORT.md) | Feature comparison with TrafficMonitor |
+| [Security & Performance Audit](docs/SECURITY_AND_PERFORMANCE_AUDIT.md) | Security and performance review |
+| [Branding Guide](branding/BRANDING.md) | Logo, banner and icon system |
+| [Contributing Guide](CONTRIBUTING.md) | How to contribute |
+| [Security Policy](SECURITY.md) | Reporting a vulnerability |
+| [Code of Conduct](CODE_OF_CONDUCT.md) | Community expectations |
 
----
+## License & attribution
 
-## License & Attribution
+ByteOn is released under the **Anti-996 License v1.0** — see [LICENSE](LICENSE).
 
-Inspired by and transforming [TrafficMonitor](https://github.com/zhongyang219/TrafficMonitor) (Copyright © 2019 zhongyang219). See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Inspired by and transforming [TrafficMonitor](https://github.com/zhongyang219/TrafficMonitor) (Copyright © 2019 zhongyang219). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for third-party components.
