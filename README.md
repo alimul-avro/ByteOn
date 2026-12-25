@@ -42,7 +42,7 @@
 </p>
 
 <p align="center">
-  <sub>Taskbar monitor styles — ByteOn rendered directly on the Windows 11 taskbar.</sub>
+  <sub>Taskbar monitor styles — four appearance variations of the ByteOn taskbar widget on dark and light surfaces.</sub>
 </p>
 
 ---
@@ -128,7 +128,8 @@ powershell -ExecutionPolicy Bypass -File scripts\package_release.ps1
 | Document | Purpose |
 | --- | --- |
 | [Build Instructions](docs/BUILD_INSTRUCTIONS.md) | Toolchain, build and packaging steps |
-| [Release Notes](docs/RELEASE_NOTES.md) | Version-by-version release notes |
+| [GitHub Releases](https://github.com/alimul-avro/ByteOn/releases) | Current release notes (v1.0.1, v1.0.2 and newer) and downloads |
+| [v1.0.0 Release Notes](docs/RELEASE_NOTES.md) | Archived in-repo notes for the first release |
 | [Changelog](CHANGELOG.md) | Complete change history |
 | [TrafficMonitor Audit Report](docs/AUDIT_REPORT.md) | Feature comparison with TrafficMonitor |
 | [Security & Performance Audit](docs/SECURITY_AND_PERFORMANCE_AUDIT.md) | Security and performance review |
