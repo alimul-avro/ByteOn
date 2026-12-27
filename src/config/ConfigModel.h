@@ -171,6 +171,8 @@ struct GeneralConfig {
     int lastPage = 0;
     bool cleanTempOnStart = false;
     bool keepAwake = false;
+    bool dailySummary = false;
+    int dailySummaryHour = 20;
     std::string language = "en-US";
     bool firstLaunchCompleted = false;
     bool sidebarCollapsed = false;
@@ -208,6 +210,9 @@ struct AlertConfig {
     bool alertRam = true;
     bool alertTemp = true;
     bool alertBattery = true;
+    bool alertDisk = true;
+    int diskLowPct = 10;
+    bool soundAlerts = true;
 
     JsonValue ToJson() const;
     static AlertConfig FromJson(const JsonValue& v);

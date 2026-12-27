@@ -32,7 +32,7 @@ public:
     AppController() = default;
     ~AppController();
 
-    bool Initialize(HINSTANCE hInst, bool startMinimized, int initialPageOverride = -1, bool forceFloating = false);
+    bool Initialize(HINSTANCE hInst, bool startMinimized, int initialPageOverride = -1, bool forceFloating = false, bool safeMode = false);
     int RunMessageLoop();
     void Shutdown();
 
@@ -100,6 +100,8 @@ private:
     std::wstring pendingToastBody_;
     std::vector<std::wstring> alertHistory_;
     ULONGLONG alertsMutedUntil_ = 0;
+    bool safeMode_ = false;
+    int lastSummaryDay_ = -1;
 
     std::mutex updateMutex_;
     UpdatePhase updatePhase_ = UpdatePhase::Idle;

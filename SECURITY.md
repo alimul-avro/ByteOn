@@ -15,7 +15,7 @@ See [docs/SECURITY_AND_PERFORMANCE_AUDIT.md](docs/SECURITY_AND_PERFORMANCE_AUDIT
 
 | Version | Supported | Notes |
 | --- | --- | --- |
-| `1.4.x` (Win10/Win11 x64) | Yes | Active maintenance |
+| `1.5.x` (Win10/Win11 x64) | Yes | Active maintenance |
 
 ## Reporting a Vulnerability
 

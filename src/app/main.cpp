@@ -21,6 +21,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
     bool jsonMode = false;
     bool startMinimized = false;
     bool forceFloating = false;
+    bool safeMode = false;
     int pageOverride = -1;
 
     for (int i = 1; i < argc; ++i) {
@@ -30,6 +31,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
         else if (arg == L"--json") jsonMode = true;
         else if (arg == L"--minimized") startMinimized = true;
         else if (arg == L"--floating") forceFloating = true;
+        else if (arg == L"--safe-mode") safeMode = true;
         else if (arg == L"--page" && i + 1 < argc) {
             std::wstring p = argv[++i];
             if (p == L"overview") pageOverride = 0;
@@ -150,7 +152,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
     AppController app;
-    if (!app.Initialize(hInstance, startMinimized, pageOverride, forceFloating)) {
+    if (!app.Initialize(hInstance, startMinimized, pageOverride, forceFloating, safeMode)) {
         CoUninitialize();
         return 1;
     }

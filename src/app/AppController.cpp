@@ -50,8 +50,9 @@ AppController::~AppController() {
     Shutdown();
 }
 
-bool AppController::Initialize(HINSTANCE hInst, bool startMinimized, int initialPageOverride, bool forceFloating) {
+bool AppController::Initialize(HINSTANCE hInst, bool startMinimized, int initialPageOverride, bool forceFloating, bool safeMode) {
     hInst_ = hInst;
+    safeMode_ = safeMode;
     dataDir_ = GetAppDataDir();
     configPath_ = dataDir_ / L"config.json";
 
@@ -66,12 +67,18 @@ bool AppController::Initialize(HINSTANCE hInst, bool startMinimized, int initial
 
     std::error_code ec;
     const bool hasExistingConfig = std::filesystem::exists(configPath_, ec);
-    if (hasExistingConfig) {
+    if (hasExistingConfig && !safeMode_) {
         std::error_code bec;
         std::filesystem::copy_file(configPath_, dataDir_ / L"config.backup.json",
             std::filesystem::copy_options::overwrite_existing, bec);
     }
-    config_ = AppConfig::LoadFromFile(configPath_);
+    config_ = safeMode_ ? AppConfig{} : AppConfig::LoadFromFile(configPath_);
+    if (safeMode_) {
+        config_.general.checkUpdates = false;
+        config_.general.startWithWindows = false;
+        config_.general.cleanTempOnStart = false;
+        config_.general.startMinimized = false;
+    }
     const bool regEnabled = StartupManager::IsEnabled();
     config_.general.startWithWindows = regEnabled;
     if (regEnabled && !hasExistingConfig) {
@@ -122,7 +129,9 @@ bool AppController::Initialize(HINSTANCE hInst, bool startMinimized, int initial
         config_.alerts.alertCpu,
         config_.alerts.alertRam,
         config_.alerts.alertTemp,
-        config_.alerts.alertBattery
+        config_.alerts.alertBattery,
+        config_.alerts.alertDisk,
+        config_.alerts.diskLowPct
     });
     SetThreadExecutionState(ES_CONTINUOUS | (config_.general.keepAwake ? ES_SYSTEM_REQUIRED : 0));
     monitoring_.SetAlertCallback([this](const std::wstring& title, const std::wstring& body) {
@@ -294,7 +303,7 @@ void AppController::Shutdown() {
     }
     monitoring_.Stop();
     SetThreadExecutionState(ES_CONTINUOUS);
-    config_.SaveToFile(configPath_);
+    if (!safeMode_) config_.SaveToFile(configPath_);
 
     if (hostHwnd_) {
         UnregisterHotKey(hostHwnd_, HkShowDashboard);
@@ -341,6 +350,19 @@ void AppController::OnNewSnapshot() {
     if (snap && recorder_.IsRecording()) {
         recorder_.Record(*snap);
     }
+    if (snap && config_.general.dailySummary) {
+        SYSTEMTIME st{};
+        GetLocalTime(&st);
+        const int dayKey = st.wYear * 10000 + st.wMonth * 100 + st.wDay;
+        if (st.wHour == config_.general.dailySummaryHour && lastSummaryDay_ != dayKey) {
+            lastSummaryDay_ = dayKey;
+            std::wstring msg = L"CPU " + FormatPercent(snap->cpu.utilizationPct, 1) +
+                L" | RAM " + FormatPercent(snap->memory.utilizationPct, 1) +
+                L" | Processes " + std::to_wstring(snap->processes.totalProcesses);
+            if (snap->battery.present) msg += L" | Battery " + FormatPercent(snap->battery.percentage, 0);
+            PostToast(L"ByteOn Daily Summary", msg);
+        }
+    }
 
     const ThemeDefinition mainTheme = ResolveMainTheme();
     const ThemeDefinition floatTheme = ResolveFloatingTheme(mainTheme);
@@ -374,7 +396,9 @@ void AppController::OnConfigChanged(bool saveNow) {
         config_.alerts.alertCpu,
         config_.alerts.alertRam,
         config_.alerts.alertTemp,
-        config_.alerts.alertBattery
+        config_.alerts.alertBattery,
+        config_.alerts.alertDisk,
+        config_.alerts.diskLowPct
     });
     SetThreadExecutionState(ES_CONTINUOUS | (config_.general.keepAwake ? ES_SYSTEM_REQUIRED : 0));
     Logger::Instance().SetLevel(static_cast<LogLevel>(std::clamp(config_.advanced.logLevel, 0, 3)));
@@ -787,6 +811,9 @@ LRESULT AppController::HandleHostMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         const bool muted = GetTickCount64() < alertsMutedUntil_;
         if (config_.alerts.trayNotifications && !body.empty() && !muted) {
             trayIcon_.ShowBalloonAlert(title, body);
+        }
+        if (config_.alerts.soundAlerts && !body.empty() && !muted) {
+            MessageBeep(MB_ICONEXCLAMATION);
         }
         return 0;
     }

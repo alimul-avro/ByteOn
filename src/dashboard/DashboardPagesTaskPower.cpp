@@ -8,14 +8,31 @@
 #include "../monitoring/ServiceMonitor.h"
 
 #include <wrl/client.h>
+#include <shellapi.h>
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <unordered_set>
 #include <vector>
 
 namespace byteon {
 
 namespace {
+void CopyTextToClipboard(const std::wstring& text) {
+    if (!OpenClipboard(GetForegroundWindow())) return;
+    EmptyClipboard();
+    const size_t bytes = (text.size() + 1) * sizeof(wchar_t);
+    HGLOBAL hMem = GlobalAlloc(GMEM_MOVEABLE, bytes);
+    if (hMem) {
+        void* p = GlobalLock(hMem);
+        if (p) {
+            std::memcpy(p, text.c_str(), bytes);
+            GlobalUnlock(hMem);
+            SetClipboardData(CF_UNICODETEXT, hMem);
+        }
+    }
+    CloseClipboard();
+}
 void DrawHeader(
     ID2D1RenderTarget* rt,
     float x, float y, float w,
@@ -369,9 +386,18 @@ float DashboardPages::RenderProcesses(ID2D1RenderTarget* rt, float x, float y, f
         std::wstring selTxt = selectedGroup->displayName + L" (" + std::to_wstring(selectedGroup->members.size()) +
             L" procs \u00B7 PID " + std::to_wstring(priPid) + L")";
         if (!selectedGroup->primaryExePath.empty()) selTxt += L"  \u2014  " + selectedGroup->primaryExePath;
-        UiToolkit::DrawLabel(rt, selTxt, D2D1::RectF(x + 14, curY + 8, x + w - 344, curY + 40),
+        UiToolkit::DrawLabel(rt, selTxt, D2D1::RectF(x + 14, curY + 8, x + w - 444, curY + 40),
             st.activeTheme.palette.foreground, ds, 8.7f, 500);
 
+        if (UiToolkit::DrawButton(rt, D2D1::RectF(x + w - 436, curY + 9, x + w - 342, curY + 39),
+                L"Folder", st.activeTheme, st.config->typography, in, false, false, false, 8.2f)) {
+            if (selectedGroup->primaryExePath.empty()) {
+                st.statusBanner = L"No file path for this app.";
+            } else {
+                std::wstring params = L"/select,\"" + selectedGroup->primaryExePath + L"\"";
+                ShellExecuteW(nullptr, L"open", L"explorer.exe", params.c_str(), nullptr, SW_SHOWNORMAL);
+            }
+        }
         if (UiToolkit::DrawButton(rt, D2D1::RectF(x + w - 336, curY + 9, x + w - 234, curY + 39),
                 kPrioNames[prioIdx], st.activeTheme, st.config->typography, in, false, false, false, 8.2f)) {
             int nextIdx = (prioIdx + 1) % 5;
@@ -411,9 +437,28 @@ float DashboardPages::RenderProcesses(ID2D1RenderTarget* rt, float x, float y, f
 
         std::wstring selTxt = selectedEntry->name + L" (PID " + std::to_wstring(pid) + L")";
         if (!selectedEntry->exePath.empty()) selTxt += L"  \u2014  " + selectedEntry->exePath;
-        UiToolkit::DrawLabel(rt, selTxt, D2D1::RectF(x + 14, curY + 8, x + w - 334, curY + 40),
+        UiToolkit::DrawLabel(rt, selTxt, D2D1::RectF(x + 14, curY + 8, x + w - 506, curY + 40),
             st.activeTheme.palette.foreground, ds, 8.7f, 500);
 
+        if (UiToolkit::DrawButton(rt, D2D1::RectF(x + w - 498, curY + 9, x + w - 430, curY + 39),
+                L"Copy", st.activeTheme, st.config->typography, in, false, false, false, 8.2f)) {
+            std::wstring details = L"Name: " + selectedEntry->name + L"\nPID: " + std::to_wstring(pid) +
+                L"\nPath: " + selectedEntry->exePath +
+                L"\nCPU: " + FormatPercent(selectedEntry->cpuPct, 1) +
+                L"\nMemory: " + FormatBytes(selectedEntry->workingSetBytes, 1) +
+                L"\nThreads: " + std::to_wstring(selectedEntry->threadCount);
+            CopyTextToClipboard(details);
+            st.statusBanner = L"Process details copied to the clipboard.";
+        }
+        if (UiToolkit::DrawButton(rt, D2D1::RectF(x + w - 424, curY + 9, x + w - 338, curY + 39),
+                L"Folder", st.activeTheme, st.config->typography, in, false, false, false, 8.2f)) {
+            if (selectedEntry->exePath.empty()) {
+                st.statusBanner = L"No file path for this process.";
+            } else {
+                std::wstring params = L"/select,\"" + selectedEntry->exePath + L"\"";
+                ShellExecuteW(nullptr, L"open", L"explorer.exe", params.c_str(), nullptr, SW_SHOWNORMAL);
+            }
+        }
         if (UiToolkit::DrawButton(rt, D2D1::RectF(x + w - 328, curY + 9, x + w - 226, curY + 39),
                 kPrioNames[prioIdx], st.activeTheme, st.config->typography, in, false, false, false, 8.2f)) {
             int nextIdx = (prioIdx + 1) % 5;

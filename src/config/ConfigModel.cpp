@@ -181,6 +181,8 @@ JsonValue GeneralConfig::ToJson() const {
     v.Set("lastPage", lastPage);
     v.Set("cleanTempOnStart", cleanTempOnStart);
     v.Set("keepAwake", keepAwake);
+    v.Set("dailySummary", dailySummary);
+    v.Set("dailySummaryHour", dailySummaryHour);
     v.Set("language", language);
     v.Set("firstLaunchCompleted", firstLaunchCompleted);
     v.Set("sidebarCollapsed", sidebarCollapsed);
@@ -201,6 +203,8 @@ GeneralConfig GeneralConfig::FromJson(const JsonValue& v) {
     if (v.Has("lastPage")) g.lastPage = std::clamp(v.Get("lastPage").AsInt(0), 0, 14);
     if (v.Has("cleanTempOnStart")) g.cleanTempOnStart = v.Get("cleanTempOnStart").AsBool(false);
     if (v.Has("keepAwake")) g.keepAwake = v.Get("keepAwake").AsBool(false);
+    if (v.Has("dailySummary")) g.dailySummary = v.Get("dailySummary").AsBool(false);
+    if (v.Has("dailySummaryHour")) g.dailySummaryHour = std::clamp(v.Get("dailySummaryHour").AsInt(20), 0, 23);
     if (v.Has("language")) g.language = v.Get("language").AsString("en-US");
     if (v.Has("firstLaunchCompleted")) g.firstLaunchCompleted = v.Get("firstLaunchCompleted").AsBool(false);
     if (v.Has("sidebarCollapsed")) g.sidebarCollapsed = v.Get("sidebarCollapsed").AsBool(false);
@@ -248,6 +252,9 @@ JsonValue AlertConfig::ToJson() const {
     v.Set("alertRam", alertRam);
     v.Set("alertTemp", alertTemp);
     v.Set("alertBattery", alertBattery);
+    v.Set("alertDisk", alertDisk);
+    v.Set("diskLowPct", diskLowPct);
+    v.Set("soundAlerts", soundAlerts);
     return v;
 }
 
@@ -269,6 +276,9 @@ AlertConfig AlertConfig::FromJson(const JsonValue& v) {
     if (v.Has("alertRam")) a.alertRam = v.Get("alertRam").AsBool(true);
     if (v.Has("alertTemp")) a.alertTemp = v.Get("alertTemp").AsBool(true);
     if (v.Has("alertBattery")) a.alertBattery = v.Get("alertBattery").AsBool(true);
+    if (v.Has("alertDisk")) a.alertDisk = v.Get("alertDisk").AsBool(true);
+    if (v.Has("diskLowPct")) a.diskLowPct = std::clamp(v.Get("diskLowPct").AsInt(10), 1, 50);
+    if (v.Has("soundAlerts")) a.soundAlerts = v.Get("soundAlerts").AsBool(true);
     return a;
 }
 

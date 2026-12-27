@@ -244,6 +244,17 @@ void MonitoringEngine::CollectTick(bool forceProcesses) {
             if (batSustainMs_ >= sustainReqMs) {
                 activeMsgs.push_back(L"Battery low (" + std::to_wstring(static_cast<int>(snap->battery.percentage + 0.5)) + L"%)");
             }
+            if (alertCfg.alertDisk) {
+                for (const auto& vol : snap->storage.volumes) {
+                    if (vol.totalBytes == 0) continue;
+                    const double freePct = 100.0 * static_cast<double>(vol.freeBytes) / static_cast<double>(vol.totalBytes);
+                    if (freePct < static_cast<double>(alertCfg.diskLowPct)) {
+                        activeMsgs.push_back(L"Disk " + vol.rootPath + L" low (" +
+                            std::to_wstring(static_cast<int>(freePct + 0.5)) + L"% free)");
+                        break;
+                    }
+                }
+            }
 
             if (!activeMsgs.empty()) {
                 snap->alertActive = true;

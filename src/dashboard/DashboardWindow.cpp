@@ -422,6 +422,12 @@ LRESULT DashboardWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
     }
 
     case WM_KEYDOWN: {
+        if (wParam == VK_F5) {
+            if (state_.onRequestProcessRefresh) state_.onRequestProcessRefresh();
+            RefreshState();
+            Invalidate();
+            return 0;
+        }
         if (state_.activePage == DashboardPage::Processes) {
             if (wParam == 'F' && (GetKeyState(VK_CONTROL) & 0x8000)) {
                 input_.focusedTextId = 7001;

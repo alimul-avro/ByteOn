@@ -50,6 +50,8 @@ struct AlertSettings {
     bool alertRam = true;
     bool alertTemp = true;
     bool alertBattery = true;
+    bool alertDisk = true;
+    int diskLowPct = 10;
 };
 
 class MonitoringEngine {

@@ -1,7 +1,27 @@
-# ByteOn – System Monitor v1.4.0 Release Notes
+# ByteOn – System Monitor v1.5.0 Release Notes
 
 **Tagline:** *Every Byte. Every Detail.*
 **Target Platform:** Windows 10 & Windows 11 (x64)
+
+---
+
+## What's New in v1.5.0
+
+### Processes
+- **Copy:** Copies the selected process name, PID, path, CPU, memory and thread count to the clipboard.
+- **Folder:** Opens Explorer with the process file selected. App groups also have a Folder button.
+- **F5 refresh:** Press F5 in the Dashboard to refresh the page and request a new sample.
+
+### Alerts
+- **Low disk space alert:** New Disk switch and threshold slider (free %, default 10%) in Settings > Monitoring.
+- **Alert sound:** New switch to play a short Windows sound when an alert fires.
+
+### General
+- **Daily summary notification:** New switch and hour slider in Settings > General. Shows one tray summary each day.
+- **Safe mode:** Start with `ByteOn.exe --safe-mode` to use default settings. Safe mode turns off startup changes and updates, and does not save over `config.json`.
+
+### Tests
+- Automated test suite: **118 checks**. Build, smoke and QA render passed.
 
 ---
 

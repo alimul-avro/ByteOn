@@ -2,6 +2,16 @@
 
 All notable changes to **ByteOn – System Monitor** are documented in this file.
 
+## [1.5.0] - 2026-12-27
+
+### Added
+- **Process Copy and Folder actions:** The selected process bar now has **Copy** (copies name, PID, path, CPU, memory and thread count) and **Folder** (opens Explorer with the process file selected). App groups also have a **Folder** button.
+- **F5 refresh:** Press F5 in the Dashboard to refresh the current page and request a new sample.
+- **Low disk space alert:** New Disk alert switch and threshold slider (free %, default 10%) in Settings > Monitoring. The alert row now has CPU, RAM, Temp, Battery and Disk switches.
+- **Alert sound:** New **Play Sound on Alerts** switch. ByteOn plays a short Windows sound when an alert fires and alerts are not muted.
+- **Daily summary notification:** New option and hour slider (default 20:00) in Settings > General. ByteOn shows one tray summary each day.
+- **Safe mode:** `ByteOn.exe --safe-mode` starts with default settings, turns off startup changes and updates, and does not save over `config.json`.
+
 ## [1.4.0] - 2026-12-27
 
 ### Added

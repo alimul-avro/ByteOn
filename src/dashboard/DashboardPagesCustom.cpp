@@ -863,7 +863,20 @@ float DashboardPages::RenderSettings(ID2D1RenderTarget* rt, float x, float y, fl
         if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 16, gy, x + w - 16, gy + 36),
                 L"Remember Last Page", L"Open the Dashboard on the page you used last time",
                 gen.rememberLastPage, st.activeTheme, st.config->typography, in)) changed();
-        return curY + 420.0f;
+        gy += 42.0f;
+        if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 16, gy, x + w - 16, gy + 36),
+                L"Daily Summary Notification", L"Show one tray summary each day at the chosen hour",
+                gen.dailySummary, st.activeTheme, st.config->typography, in)) changed();
+        gy += 42.0f;
+        {
+            float dsHour = static_cast<float>(gen.dailySummaryHour);
+            if (UiToolkit::DrawSlider(rt, 5408, D2D1::RectF(x + 16, gy, x + w - 16, gy + 28),
+                    L"Daily Summary Hour", dsHour, 0.0f, 23.0f, L" h", 0, st.activeTheme, st.config->typography, in)) {
+                gen.dailySummaryHour = static_cast<int>(dsHour);
+                changed();
+            }
+        }
+        return curY + 500.0f;
     }
 
     if (st.settingsTab == SettingsSubTab::Fonts) {
@@ -1097,7 +1110,7 @@ float DashboardPages::RenderSettings(ID2D1RenderTarget* rt, float x, float y, fl
 
         // Resource Alerts card
         const float alertY = curY + 382.0f;
-        const float alertH = 576.0f;
+        const float alertH = 660.0f;
         UiToolkit::DrawCard(rt, D2D1::RectF(x, alertY, x + w, alertY + alertH), st.activeTheme);
         float ay = alertY + 14.0f;
         auto& al = st.config->alerts;
@@ -1106,20 +1119,26 @@ float DashboardPages::RenderSettings(ID2D1RenderTarget* rt, float x, float y, fl
                 al.enabled, st.activeTheme, st.config->typography, in)) changed();
         ay += 38.0f;
         {
-            const float atW = (w - 48.0f) / 4.0f;
-            if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 16, ay, x + 16 + atW - 8, ay + 30),
+            const float atW = (w - 56.0f) / 5.0f;
+            if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 16, ay, x + 16 + atW - 6, ay + 30),
                     L"CPU Alert", L"", al.alertCpu, st.activeTheme, st.config->typography, in)) changed();
-            if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 24 + atW, ay, x + 24 + atW * 2 - 8, ay + 30),
+            if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 20 + atW, ay, x + 20 + atW * 2 - 6, ay + 30),
                     L"RAM Alert", L"", al.alertRam, st.activeTheme, st.config->typography, in)) changed();
-            if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 32 + atW * 2, ay, x + 32 + atW * 3 - 8, ay + 30),
+            if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 24 + atW * 2, ay, x + 24 + atW * 3 - 6, ay + 30),
                     L"Temp Alert", L"", al.alertTemp, st.activeTheme, st.config->typography, in)) changed();
-            if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 40 + atW * 3, ay, x + w - 16, ay + 30),
+            if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 28 + atW * 3, ay, x + 28 + atW * 4 - 6, ay + 30),
                     L"Battery Alert", L"", al.alertBattery, st.activeTheme, st.config->typography, in)) changed();
+            if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 32 + atW * 4, ay, x + w - 16, ay + 30),
+                    L"Disk Alert", L"", al.alertDisk, st.activeTheme, st.config->typography, in)) changed();
         }
         ay += 36.0f;
         if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 16, ay, x + w - 16, ay + 30),
                 L"Windows Tray Balloon Notifications", L"Show native tray notification when sustained alerts trigger (60s cooldown)",
                 al.trayNotifications, st.activeTheme, st.config->typography, in)) changed();
+        ay += 34.0f;
+        if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 16, ay, x + w - 16, ay + 30),
+                L"Play Sound on Alerts", L"Play a short Windows sound when an alert fires",
+                al.soundAlerts, st.activeTheme, st.config->typography, in)) changed();
         ay += 34.0f;
         float cpuTh = static_cast<float>(al.cpuThresholdPct);
         if (UiToolkit::DrawSlider(rt, 5402, D2D1::RectF(x + 16, ay, x + w - 16, ay + 28),
@@ -1146,6 +1165,13 @@ float DashboardPages::RenderSettings(ID2D1RenderTarget* rt, float x, float y, fl
         if (UiToolkit::DrawSlider(rt, 5405, D2D1::RectF(x + 16, ay, x + w - 16, ay + 28),
                 L"Low Battery Alert Threshold", batTh, 5.0f, 50.0f, L"%", 0, st.activeTheme, st.config->typography, in)) {
             al.batteryLowPct = static_cast<int>(batTh);
+            changed();
+        }
+        ay += 32.0f;
+        float diskPct = static_cast<float>(al.diskLowPct);
+        if (UiToolkit::DrawSlider(rt, 5409, D2D1::RectF(x + 16, ay, x + w - 16, ay + 28),
+                L"Low Disk Alert Threshold (free %)", diskPct, 1.0f, 30.0f, L"%", 0, st.activeTheme, st.config->typography, in)) {
+            al.diskLowPct = static_cast<int>(diskPct);
             changed();
         }
         ay += 36.0f;
