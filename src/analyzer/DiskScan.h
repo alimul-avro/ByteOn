@@ -50,6 +50,37 @@ bool MoveToRecycleBin(const std::wstring& path, std::wstring& error);
 // Opens Explorer with the item selected (drive roots are opened directly).
 bool RevealInExplorer(const std::wstring& path);
 
+struct ScannedFile {
+    std::wstring path;
+    std::wstring name;
+    uint64_t size = 0;
+    uint64_t modifiedTime = 0; // FILETIME ticks
+};
+
+struct DuplicateGroup {
+    uint64_t size = 0;
+    std::vector<std::wstring> paths;
+};
+
+struct TempLeftover {
+    std::wstring path;
+    std::wstring name;
+    uint64_t size = 0;
+    bool isDir = false;
+};
+
+// Collects files at or above minBytes from a scanned tree, largest first.
+void CollectLargeFiles(const ScanNode& root, uint64_t minBytes, size_t maxCount, std::vector<ScannedFile>& out);
+
+// Finds duplicate files by size and a quick content hash. Cancels when progress.cancel is set.
+std::vector<DuplicateGroup> FindDuplicateFilesInList(const std::vector<ScannedFile>& files, ScanProgress& progress);
+std::vector<DuplicateGroup> FindDuplicateFiles(const ScanNode& root, ScanProgress& progress);
+
+// Lists temp folder items older than the given age, largest first.
+std::vector<TempLeftover> ScanTempLeftovers(int olderThanDays, size_t maxItems);
+// Moves listed temp leftovers to the Recycle Bin. Returns freed bytes.
+uint64_t DeleteTempLeftovers(const std::vector<TempLeftover>& items, uint32_t& removedOut);
+
 // Case-insensitive comparison for Windows paths.
 bool SamePath(const std::wstring& a, const std::wstring& b);
 bool PathIsUnder(const std::wstring& path, const std::wstring& parent);

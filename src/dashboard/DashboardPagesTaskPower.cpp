@@ -84,10 +84,13 @@ float DashboardPages::RenderProcesses(ID2D1RenderTarget* rt, float x, float y, f
             s_startupLoaded = true;
         }
 
+        size_t enabledCount = 0;
+        for (const auto& it : s_startupCache) if (it.enabled) ++enabledCount;
         D2D1_RECT_F topBar = D2D1::RectF(x, curY, x + w, curY + 46.0f);
         UiToolkit::DrawCard(rt, topBar, st.activeTheme);
-        UiToolkit::DrawLabel(rt, L"Windows Startup Applications (" + std::to_wstring(s_startupCache.size()) + L" found)",
-            D2D1::RectF(x + 16, curY + 8, x + w - 140, curY + 38), st.activeTheme.palette.foreground, ds, 9.6f, 600);
+        UiToolkit::DrawLabel(rt, L"Windows Startup Applications (" + std::to_wstring(s_startupCache.size()) + L" found, " +
+            std::to_wstring(enabledCount) + L" enabled)  \u2022  Impact is estimated from the startup program file size",
+            D2D1::RectF(x + 16, curY + 8, x + w - 140, curY + 38), st.activeTheme.palette.foreground, ds, 9.2f, 600);
         if (UiToolkit::DrawButton(rt, D2D1::RectF(x + w - 124, curY + 8, x + w - 12, curY + 38),
                 L"Refresh", st.activeTheme, st.config->typography, in, true, false, false, 8.6f)) {
             s_startupCache = StartupAppsManager::Enumerate();
@@ -97,9 +100,10 @@ float DashboardPages::RenderProcesses(ID2D1RenderTarget* rt, float x, float y, f
         const float rowH = 38.0f;
         const float tblH = 36.0f + std::max<size_t>(1, s_startupCache.size()) * rowH;
         UiToolkit::DrawCard(rt, D2D1::RectF(x, curY, x + w, curY + tblH), st.activeTheme);
-        UiToolkit::DrawLabel(rt, L"Application", D2D1::RectF(x + 16, curY + 6, x + 230, curY + 30), st.activeTheme.palette.secondaryText, ds, 8.8f, 600);
-        UiToolkit::DrawLabel(rt, L"Location", D2D1::RectF(x + 236, curY + 6, x + 390, curY + 30), st.activeTheme.palette.secondaryText, ds, 8.8f, 600);
-        UiToolkit::DrawLabel(rt, L"Command", D2D1::RectF(x + 396, curY + 6, x + w - 118, curY + 30), st.activeTheme.palette.secondaryText, ds, 8.8f, 600);
+        UiToolkit::DrawLabel(rt, L"Application", D2D1::RectF(x + 16, curY + 6, x + 196, curY + 30), st.activeTheme.palette.secondaryText, ds, 8.8f, 600);
+        UiToolkit::DrawLabel(rt, L"Impact", D2D1::RectF(x + 200, curY + 6, x + 262, curY + 30), st.activeTheme.palette.secondaryText, ds, 8.8f, 600);
+        UiToolkit::DrawLabel(rt, L"Location", D2D1::RectF(x + 268, curY + 6, x + 392, curY + 30), st.activeTheme.palette.secondaryText, ds, 8.8f, 600);
+        UiToolkit::DrawLabel(rt, L"Command", D2D1::RectF(x + 398, curY + 6, x + w - 118, curY + 30), st.activeTheme.palette.secondaryText, ds, 8.8f, 600);
         UiToolkit::DrawLabel(rt, L"Action", D2D1::RectF(x + w - 112, curY + 6, x + w - 16, curY + 30), st.activeTheme.palette.secondaryText, ds, 8.8f, 600, DWRITE_TEXT_ALIGNMENT_CENTER);
 
         float ry = curY + 36.0f;
@@ -109,9 +113,16 @@ float DashboardPages::RenderProcesses(ID2D1RenderTarget* rt, float x, float y, f
         }
         for (size_t i = 0; i < s_startupCache.size(); ++i) {
             const auto& item = s_startupCache[i];
-            UiToolkit::DrawLabel(rt, item.name, D2D1::RectF(x + 16, ry, x + 230, ry + rowH), st.activeTheme.palette.foreground, ds, 9.2f, 600);
-            UiToolkit::DrawLabel(rt, item.location, D2D1::RectF(x + 236, ry, x + 390, ry + rowH), st.activeTheme.palette.secondaryText, ds, 8.6f, 400);
-            UiToolkit::DrawLabel(rt, item.command, D2D1::RectF(x + 396, ry, x + w - 118, ry + rowH), st.activeTheme.palette.secondaryText, ds, 8.3f, 400);
+            UiToolkit::DrawLabel(rt, item.name, D2D1::RectF(x + 16, ry, x + 196, ry + rowH), st.activeTheme.palette.foreground, ds, 9.2f, 600);
+            ColorRGBA impCol = st.activeTheme.palette.secondaryText;
+            if (item.impact == StartupImpact::High) impCol = st.activeTheme.palette.statusCritical;
+            else if (item.impact == StartupImpact::Medium) impCol = st.activeTheme.palette.statusWarn;
+            else if (item.impact == StartupImpact::Low) impCol = st.activeTheme.palette.statusGood;
+            std::wstring imp = StartupAppsManager::ImpactLabel(item.impact);
+            if (item.runningNow) imp += L"\u2022";
+            UiToolkit::DrawLabel(rt, imp, D2D1::RectF(x + 200, ry, x + 262, ry + rowH), impCol, ds, 8.6f, 600);
+            UiToolkit::DrawLabel(rt, item.location, D2D1::RectF(x + 268, ry, x + 392, ry + rowH), st.activeTheme.palette.secondaryText, ds, 8.4f, 400);
+            UiToolkit::DrawLabel(rt, item.command, D2D1::RectF(x + 398, ry, x + w - 118, ry + rowH), st.activeTheme.palette.secondaryText, ds, 8.2f, 400);
             if (UiToolkit::DrawButton(rt, D2D1::RectF(x + w - 108, ry + 5, x + w - 16, ry + rowH - 5),
                     item.enabled ? L"Disable" : L"Enable",
                     st.activeTheme, st.config->typography, in, !item.enabled, false, item.enabled, 8.4f)) {
@@ -246,7 +257,7 @@ float DashboardPages::RenderProcesses(ID2D1RenderTarget* rt, float x, float y, f
     D2D1_RECT_F searchCard = D2D1::RectF(x, curY, x + w, curY + 52.0f);
     UiToolkit::DrawCard(rt, searchCard, st.activeTheme);
 
-    const float viewBlockW = 148.0f; // Grouped + Flat
+    const float viewBlockW = 208.0f; // Grouped + Flat + Tree
     const float filterBlockW = 196.0f; // All + Active + >100MB
     const float searchW = std::max(180.0f, w - viewBlockW - filterBlockW - 44.0f);
     UiToolkit::DrawSearchBox(rt, 7001, D2D1::RectF(x + 12, curY + 10, x + 12 + searchW, curY + 42),
@@ -257,10 +268,17 @@ float DashboardPages::RenderProcesses(ID2D1RenderTarget* rt, float x, float y, f
     if (UiToolkit::DrawButton(rt, D2D1::RectF(vx, curY + 11, vx + 72.0f, curY + 41),
             L"Grouped", st.activeTheme, st.config->typography, in, false, st.processGroupByApp, false, 8.4f)) {
         st.processGroupByApp = true;
+        st.processTreeMode = false;
     }
-    if (UiToolkit::DrawButton(rt, D2D1::RectF(vx + 76.0f, curY + 11, vx + 136.0f, curY + 41),
-            L"Flat", st.activeTheme, st.config->typography, in, false, !st.processGroupByApp, false, 8.4f)) {
+    if (UiToolkit::DrawButton(rt, D2D1::RectF(vx + 76.0f, curY + 11, vx + 126.0f, curY + 41),
+            L"Flat", st.activeTheme, st.config->typography, in, false, !st.processGroupByApp && !st.processTreeMode, false, 8.4f)) {
         st.processGroupByApp = false;
+        st.processTreeMode = false;
+    }
+    if (UiToolkit::DrawButton(rt, D2D1::RectF(vx + 130.0f, curY + 11, vx + 180.0f, curY + 41),
+            L"Tree", st.activeTheme, st.config->typography, in, false, st.processTreeMode, false, 8.4f)) {
+        st.processGroupByApp = false;
+        st.processTreeMode = true;
     }
 
     const wchar_t* fLabels[] = {L"All", L"Active", L">100MB"};
@@ -441,11 +459,47 @@ float DashboardPages::RenderProcesses(ID2D1RenderTarget* rt, float x, float y, f
         const ProcessEntry* entry = nullptr;
         bool isChild = false;
         bool isParentMember = false;
+        int depth = 0;
     };
     std::vector<DisplayRow> rows;
     rows.reserve(72);
 
-    if (st.processGroupByApp) {
+    if (st.processTreeMode) {
+        std::unordered_map<uint32_t, const ProcessEntry*> byPid;
+        byPid.reserve(filtered.size());
+        for (const auto& e : filtered) byPid[e.pid] = &e;
+        std::unordered_map<uint32_t, std::vector<const ProcessEntry*>> children;
+        std::vector<const ProcessEntry*> roots;
+        for (const auto& e : filtered) {
+            const auto it = byPid.find(e.parentPid);
+            if (e.parentPid != 0 && e.parentPid != e.pid && it != byPid.end()) {
+                children[e.parentPid].push_back(&e);
+            } else {
+                roots.push_back(&e);
+            }
+        }
+        std::unordered_set<uint32_t> visited;
+        auto addNode = [&](auto&& self, const ProcessEntry* e, int depth) -> void {
+            if (rows.size() >= 65 || visited.count(e->pid)) return;
+            visited.insert(e->pid);
+            rows.push_back({false, nullptr, e, depth > 0, false, depth});
+            const auto kt = children.find(e->pid);
+            if (kt != children.end()) {
+                auto kids = kt->second;
+                std::sort(kids.begin(), kids.end(), [](const ProcessEntry* a, const ProcessEntry* b) {
+                    if (a->cpuPct != b->cpuPct) return a->cpuPct > b->cpuPct;
+                    return a->workingSetBytes > b->workingSetBytes;
+                });
+                for (const auto* k : kids) {
+                    self(self, k, depth + 1);
+                }
+            }
+        };
+        for (const auto* r : roots) {
+            if (rows.size() >= 65) break;
+            addNode(addNode, r, 0);
+        }
+    } else if (st.processGroupByApp) {
         const size_t maxGroups = std::min<size_t>(groups.size(), 60);
         for (size_t gi = 0; gi < maxGroups && rows.size() < 90; ++gi) {
             const auto& g = groups[gi];
@@ -626,19 +680,21 @@ float DashboardPages::RenderProcesses(ID2D1RenderTarget* rt, float x, float y, f
         } else {
             const ProcessEntry& p = *r.entry;
             float iconLeft = xName + (r.isChild ? 26.0f : 2.0f);
-            if (r.isChild) {
+            if (st.processTreeMode) {
+                iconLeft = xName + 2.0f + static_cast<float>(std::min(r.depth, 8)) * 15.0f;
+            } else if (r.isChild) {
                 UiToolkit::DrawLabel(rt, L"└", D2D1::RectF(xName + 10.0f, rowRc.top, iconLeft, rowRc.bottom),
                     st.activeTheme.palette.secondaryText, ds, 8.8f, 400);
             }
             DrawAppIcon(rt, D2D1::RectF(iconLeft, midY - 8.0f, iconLeft + 16.0f, midY + 8.0f),
                 p.exePath, st.activeTheme.palette.secondaryText);
 
-            std::wstring rowName = r.isChild
+            std::wstring rowName = (r.isChild && !st.processTreeMode)
                 ? (p.name + (r.isParentMember ? L" (Parent)" : L""))
                 : p.name;
             UiToolkit::DrawLabel(rt, rowName, D2D1::RectF(iconLeft + 22.0f, rowRc.top, xPid - 6, rowRc.bottom),
-                r.isChild ? st.activeTheme.palette.secondaryText : st.activeTheme.palette.foreground,
-                ds, r.isChild ? 8.8f : 9.2f, isSel ? 600 : (r.isParentMember ? 600 : 400));
+                (r.isChild && !st.processTreeMode) ? st.activeTheme.palette.secondaryText : st.activeTheme.palette.foreground,
+                ds, (r.isChild && !st.processTreeMode) ? 8.8f : 9.2f, isSel ? 600 : (r.isParentMember ? 600 : 400));
             UiToolkit::DrawLabel(rt, std::to_wstring(p.pid), D2D1::RectF(xPid, rowRc.top, xCpu - 4, rowRc.bottom),
                 st.activeTheme.palette.secondaryText, ds, 8.8f, 400, DWRITE_TEXT_ALIGNMENT_TRAILING);
 

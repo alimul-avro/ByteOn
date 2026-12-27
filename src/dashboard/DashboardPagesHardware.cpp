@@ -429,7 +429,43 @@ float DashboardPages::RenderNetwork(ID2D1RenderTarget* rt, float x, float y, flo
             st.activeTheme.palette.secondaryText, ds, 9.2f, 500, DWRITE_TEXT_ALIGNMENT_TRAILING);
         ay += 36.0f;
     }
-    return curY + listH;
+    curY += listH + 12.0f;
+
+    // Top apps by open network connections (per-process network activity)
+    auto allProcs = st.snapshot->processes.processes;
+    auto netGroups = ProcessMonitor::GroupProcesses(allProcs, ProcessSortBy::Cpu, true);
+    std::sort(netGroups.begin(), netGroups.end(), [](const ProcessGroup& a, const ProcessGroup& b) {
+        if (a.totalNetConnections != b.totalNetConnections) return a.totalNetConnections > b.totalNetConnections;
+        return a.totalWorkingSetBytes > b.totalWorkingSetBytes;
+    });
+    std::vector<const ProcessGroup*> netRows;
+    for (const auto& g : netGroups) {
+        if (g.totalNetConnections > 0 && netRows.size() < 8) netRows.push_back(&g);
+    }
+    const float netCardH = 66.0f + std::max<size_t>(1, netRows.size()) * 26.0f;
+    UiToolkit::DrawCard(rt, D2D1::RectF(x, curY, x + w, curY + netCardH), st.activeTheme);
+    UiToolkit::DrawLabel(rt, L"Top Apps by Open Network Connections (TCP/UDP)",
+        D2D1::RectF(x + 16, curY + 12, x + w - 16, curY + 34),
+        st.activeTheme.palette.foreground, ds, 11.0f, 600);
+    UiToolkit::DrawLabel(rt, L"Per-app connection count sampled with the process table",
+        D2D1::RectF(x + 16, curY + 34, x + w - 16, curY + 54),
+        st.activeTheme.palette.secondaryText, ds, 8.6f, 400);
+    float nry = curY + 58.0f;
+    if (netRows.empty()) {
+        UiToolkit::DrawLabel(rt, L"No process has an open network connection right now.",
+            D2D1::RectF(x + 16, nry, x + w - 16, nry + 24),
+            st.activeTheme.palette.secondaryText, ds, 9.0f, 400);
+    } else {
+        for (const auto* g : netRows) {
+            UiToolkit::DrawLabel(rt, g->displayName, D2D1::RectF(x + 16, nry, x + w * 0.6f, nry + 24),
+                st.activeTheme.palette.foreground, ds, 9.0f, 500);
+            UiToolkit::DrawLabel(rt, std::to_wstring(g->totalNetConnections) + L" connections",
+                D2D1::RectF(x + w * 0.6f, nry, x + w - 16, nry + 24),
+                st.activeTheme.palette.accent, ds, 9.0f, 600, DWRITE_TEXT_ALIGNMENT_TRAILING);
+            nry += 26.0f;
+        }
+    }
+    return curY + netCardH;
 }
 
 float DashboardPages::RenderStorage(ID2D1RenderTarget* rt, float x, float y, float w, DashboardState& st, UiInputState&) {

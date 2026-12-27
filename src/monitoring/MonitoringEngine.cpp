@@ -251,7 +251,18 @@ void MonitoringEngine::CollectTick(bool forceProcesses) {
                     if (i > 0) snap->alertSummary += L" \u2022 ";
                     snap->alertSummary += activeMsgs[i];
                 }
-                if (lastAlertTickMs_ == 0 || (nowMs - lastAlertTickMs_) >= 60000) {
+                bool quietNow = false;
+                if (alertCfg.quietHours) {
+                    SYSTEMTIME lt{};
+                    GetLocalTime(&lt);
+                    const int s = alertCfg.quietStartHour;
+                    const int e = alertCfg.quietEndHour;
+                    quietNow = (s != e) && (s < e ? (lt.wHour >= s && lt.wHour < e)
+                                                  : (lt.wHour >= s || lt.wHour < e));
+                }
+                if (quietNow) {
+                    lastAlertTickMs_ = 0; // fire right after quiet hours end
+                } else if (lastAlertTickMs_ == 0 || (nowMs - lastAlertTickMs_) >= 60000) {
                     lastAlertTickMs_ = nowMs;
                     pendingAlertTitle = L"ByteOn Resource Alert";
                     pendingAlertBody = snap->alertSummary;

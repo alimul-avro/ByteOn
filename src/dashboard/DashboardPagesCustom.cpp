@@ -787,7 +787,7 @@ float DashboardPages::RenderSettings(ID2D1RenderTarget* rt, float x, float y, fl
     auto changed = [&]() { if (st.onConfigChanged) st.onConfigChanged(); };
 
     if (st.settingsTab == SettingsSubTab::General) {
-        D2D1_RECT_F card = D2D1::RectF(x, curY, x + w, curY + 280.0f);
+        D2D1_RECT_F card = D2D1::RectF(x, curY, x + w, curY + 336.0f);
         UiToolkit::DrawCard(rt, card, st.activeTheme);
         float gy = curY + 14.0f;
         if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 16, gy, x + w - 16, gy + 36),
@@ -829,7 +829,33 @@ float DashboardPages::RenderSettings(ID2D1RenderTarget* rt, float x, float y, fl
                 L"Check for Updates", st.activeTheme, st.config->typography, in, true, false, false, 8.6f)) {
             if (st.onCheckUpdates) st.onCheckUpdates();
         }
-        return curY + 280.0f;
+        gy += 42.0f;
+        auto& gen = st.config->general;
+        UiToolkit::DrawLabel(rt, L"Update channel", D2D1::RectF(x + 16, gy, x + 140, gy + 30),
+            st.activeTheme.palette.foreground, ds, 9.4f, 500);
+        if (UiToolkit::DrawButton(rt, D2D1::RectF(x + 140, gy + 2, x + 218, gy + 32), L"Stable",
+                st.activeTheme, st.config->typography, in, false, gen.updateChannel == 0, false, 8.4f)) {
+            gen.updateChannel = 0;
+            changed();
+        }
+        if (UiToolkit::DrawButton(rt, D2D1::RectF(x + 224, gy + 2, x + 292, gy + 32), L"Beta",
+                st.activeTheme, st.config->typography, in, false, gen.updateChannel == 1, false, 8.4f)) {
+            gen.updateChannel = 1;
+            changed();
+        }
+        if (!gen.skippedUpdateTag.empty()) {
+            UiToolkit::DrawLabel(rt, L"Skipped version: " + Utf8ToWide(gen.skippedUpdateTag),
+                D2D1::RectF(x + 306, gy, x + w - 96, gy + 30), st.activeTheme.palette.secondaryText, ds, 8.6f, 500);
+            if (UiToolkit::DrawButton(rt, D2D1::RectF(x + w - 90, gy + 2, x + w - 16, gy + 32), L"Clear",
+                    st.activeTheme, st.config->typography, in, false, false, false, 8.2f)) {
+                gen.skippedUpdateTag.clear();
+                changed();
+            }
+        } else {
+            UiToolkit::DrawLabel(rt, L"Beta channel also offers pre-releases",
+                D2D1::RectF(x + 306, gy, x + w - 16, gy + 30), st.activeTheme.palette.secondaryText, ds, 8.6f, 400);
+        }
+        return curY + 336.0f;
     }
 
     if (st.settingsTab == SettingsSubTab::Fonts) {
@@ -1063,7 +1089,7 @@ float DashboardPages::RenderSettings(ID2D1RenderTarget* rt, float x, float y, fl
 
         // Resource Alerts card
         const float alertY = curY + 382.0f;
-        const float alertH = 232.0f;
+        const float alertH = 506.0f;
         UiToolkit::DrawCard(rt, D2D1::RectF(x, alertY, x + w, alertY + alertH), st.activeTheme);
         float ay = alertY + 14.0f;
         auto& al = st.config->alerts;
@@ -1102,11 +1128,44 @@ float DashboardPages::RenderSettings(ID2D1RenderTarget* rt, float x, float y, fl
             al.batteryLowPct = static_cast<int>(batTh);
             changed();
         }
+        ay += 36.0f;
+        if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 16, ay, x + w - 16, ay + 30),
+                L"Quiet Hours (no tray balloons)", L"Alerts still show in the status, but no tray balloon fires during quiet hours",
+                al.quietHours, st.activeTheme, st.config->typography, in)) changed();
+        ay += 36.0f;
+        float qs = static_cast<float>(al.quietStartHour);
+        if (UiToolkit::DrawSlider(rt, 5406, D2D1::RectF(x + 16, ay, x + w * 0.5f - 8, ay + 28),
+                L"Quiet Start Hour", qs, 0.0f, 23.0f, L" h", 0, st.activeTheme, st.config->typography, in)) {
+            al.quietStartHour = static_cast<int>(qs);
+            changed();
+        }
+        float qe = static_cast<float>(al.quietEndHour);
+        if (UiToolkit::DrawSlider(rt, 5407, D2D1::RectF(x + w * 0.5f + 8, ay, x + w - 16, ay + 28),
+                L"Quiet End Hour", qe, 0.0f, 23.0f, L" h", 0, st.activeTheme, st.config->typography, in)) {
+            al.quietEndHour = static_cast<int>(qe);
+            changed();
+        }
+        ay += 38.0f;
+        UiToolkit::DrawLabel(rt, L"Recent Alerts (also saved to alerts_history.log)",
+            D2D1::RectF(x + 16, ay, x + w - 16, ay + 22), st.activeTheme.palette.foreground, ds, 9.2f, 600);
+        ay += 24.0f;
+        if (st.alertHistory.empty()) {
+            UiToolkit::DrawLabel(rt, L"No alerts recorded yet. Threshold alerts appear here when they trigger.",
+                D2D1::RectF(x + 16, ay, x + w - 16, ay + 40), st.activeTheme.palette.secondaryText, ds, 8.6f, 400);
+        } else {
+            const size_t count = std::min<size_t>(st.alertHistory.size(), 5);
+            for (size_t i = 0; i < count; ++i) {
+                const auto& line = st.alertHistory[st.alertHistory.size() - 1 - i];
+                UiToolkit::DrawLabel(rt, line, D2D1::RectF(x + 16, ay, x + w - 16, ay + 22),
+                    st.activeTheme.palette.secondaryText, ds, 8.3f, 400);
+                ay += 22.0f;
+            }
+        }
         return alertY + alertH;
     }
 
     // Advanced tab
-    D2D1_RECT_F card = D2D1::RectF(x, curY, x + w, curY + 180.0f);
+    D2D1_RECT_F card = D2D1::RectF(x, curY, x + w, curY + 248.0f);
     UiToolkit::DrawCard(rt, card, st.activeTheme);
     float ay = curY + 14.0f;
     UiToolkit::DrawLabel(rt, L"Data Directory: " + GetAppDataDir().wstring(),
@@ -1127,7 +1186,18 @@ float DashboardPages::RenderSettings(ID2D1RenderTarget* rt, float x, float y, fl
             st.activeTheme, st.config->typography, in, false, false, true)) {
         if (st.onResetDefaults) st.onResetDefaults();
     }
-    return curY + 180.0f;
+    ay += 46.0f;
+    if (UiToolkit::DrawButton(rt, D2D1::RectF(x + 16, ay, x + 206, ay + 34), L"Export All Settings",
+            st.activeTheme, st.config->typography, in, true)) {
+        if (st.onExportAllSettings) st.onExportAllSettings();
+    }
+    if (UiToolkit::DrawButton(rt, D2D1::RectF(x + 222, ay, x + 412, ay + 34), L"Import All Settings",
+            st.activeTheme, st.config->typography, in, false)) {
+        if (st.onImportAllSettings) st.onImportAllSettings();
+    }
+    UiToolkit::DrawLabel(rt, L"All settings includes config, custom profiles and custom themes.",
+        D2D1::RectF(x + 428, ay, x + w - 16, ay + 34), st.activeTheme.palette.secondaryText, ds, 8.4f, 400);
+    return curY + 248.0f;
 }
 
 float DashboardPages::RenderAbout(ID2D1RenderTarget* rt, float x, float y, float w, DashboardState& st, UiInputState& in) {

@@ -41,7 +41,11 @@ public:
         std::function<void()> onOpenDashboard,
         std::function<void()> onToggleTaskbar,
         std::function<void()> onToggleFloating,
-        std::function<void()> onToggleLowEndMode);
+        std::function<void()> onToggleLowEndMode,
+        std::function<void()> onFreeRam,
+        std::function<void()> onEmptyTemp,
+        std::function<void()> onTaskManager,
+        std::function<void()> onCheckUpdates);
 
 private:
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
@@ -73,6 +77,10 @@ private:
     std::function<void()> onToggleTaskbar_;
     std::function<void()> onToggleFloating_;
     std::function<void()> onToggleLowEndMode_;
+    std::function<void()> onFreeRam_;
+    std::function<void()> onEmptyTemp_;
+    std::function<void()> onTaskManager_;
+    std::function<void()> onCheckUpdates_;
 };
 
 } // namespace byteon

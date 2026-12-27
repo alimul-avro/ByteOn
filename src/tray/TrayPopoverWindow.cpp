@@ -50,11 +50,19 @@ void TrayPopoverWindow::SetCallbacks(
     std::function<void()> onOpenDashboard,
     std::function<void()> onToggleTaskbar,
     std::function<void()> onToggleFloating,
-    std::function<void()> onToggleLowEndMode) {
+    std::function<void()> onToggleLowEndMode,
+    std::function<void()> onFreeRam,
+    std::function<void()> onEmptyTemp,
+    std::function<void()> onTaskManager,
+    std::function<void()> onCheckUpdates) {
     onOpenDashboard_ = std::move(onOpenDashboard);
     onToggleTaskbar_ = std::move(onToggleTaskbar);
     onToggleFloating_ = std::move(onToggleFloating);
     onToggleLowEndMode_ = std::move(onToggleLowEndMode);
+    onFreeRam_ = std::move(onFreeRam);
+    onEmptyTemp_ = std::move(onEmptyTemp);
+    onTaskManager_ = std::move(onTaskManager);
+    onCheckUpdates_ = std::move(onCheckUpdates);
 }
 
 void TrayPopoverWindow::Toggle(
@@ -108,7 +116,7 @@ void TrayPopoverWindow::PositionNearTaskbar() {
     dpi_ = static_cast<float>(GetDpiForWindowSafe(hwnd_));
     const float scale = dpi_ / 96.0f;
     widthPx_ = static_cast<int>(348.0f * scale);
-    heightPx_ = static_cast<int>(396.0f * scale);
+    heightPx_ = static_cast<int>(462.0f * scale);
 
     const RECT wa = mi.rcWork;
     const int margin = static_cast<int>(10.0f * scale);
@@ -214,8 +222,28 @@ void TrayPopoverWindow::Render() {
         drawText(L"Sampling process table...", D2D1::RectF(16.0f, listY, dipW - 16.0f, listY + 20.0f), 10.5f, 400, p.secondaryText);
     }
 
-    // Quick toggle pills + Open Dashboard button
+    // Quick actions row (Free RAM, Empty Temp, Task Manager, Check Updates)
     buttons_.clear();
+    const float actionY = 310.0f;
+    const float actionW = (dipW - 32.0f - 18.0f) / 4.0f;
+    auto drawAction = [&](int idx, int actionId, const std::wstring& label) {
+        float x = 16.0f + static_cast<float>(idx) * (actionW + 6.0f);
+        D2D1_RECT_F rc{x, actionY, x + actionW, actionY + 30.0f};
+        buttons_.push_back({rc, actionId});
+        br->SetColor(ToD2D(hoveredAction_ == actionId ? p.accent : p.surface, hoveredAction_ == actionId ? 0.85f : 1.0f));
+        rt->FillRoundedRectangle(D2D1::RoundedRect(rc, 6.0f, 6.0f), br.Get());
+        br->SetColor(ToD2D(hoveredAction_ == actionId ? p.accent : p.border));
+        rt->DrawRoundedRectangle(D2D1::RoundedRect(rc, 6.0f, 6.0f), br.Get(), 1.0f);
+        drawText(label, D2D1::RectF(rc.left + 2.0f, rc.top, rc.right - 2.0f, rc.bottom),
+            8.6f, 600, hoveredAction_ == actionId ? p.background : p.secondaryText, DWRITE_TEXT_ALIGNMENT_CENTER);
+    };
+    drawText(L"Quick Actions", D2D1::RectF(16.0f, 290.0f, 200.0f, 308.0f), 10.0f, 600, p.secondaryText);
+    drawAction(0, 5, L"Free RAM");
+    drawAction(1, 6, L"Empty Temp");
+    drawAction(2, 7, L"Task Manager");
+    drawAction(3, 8, L"Updates");
+
+    // Quick toggle pills + Open Dashboard button
     const float toggleY = static_cast<float>(dipH - 86);
     const float pillW = (dipW - 44.0f) / 3.0f;
     auto drawPill = [&](int idx, int actionId, const std::wstring& label, bool active) {
@@ -299,6 +327,18 @@ LRESULT TrayPopoverWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
                     onToggleFloating_();
                 } else if (b.action == 4 && onToggleLowEndMode_) {
                     onToggleLowEndMode_();
+                } else if (b.action == 5 && onFreeRam_) {
+                    Hide();
+                    onFreeRam_();
+                } else if (b.action == 6 && onEmptyTemp_) {
+                    Hide();
+                    onEmptyTemp_();
+                } else if (b.action == 7 && onTaskManager_) {
+                    Hide();
+                    onTaskManager_();
+                } else if (b.action == 8 && onCheckUpdates_) {
+                    Hide();
+                    onCheckUpdates_();
                 }
                 break;
             }

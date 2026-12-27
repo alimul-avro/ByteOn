@@ -26,7 +26,8 @@ public:
     static ReleaseUpdateInfo CheckLatestGitHubRelease(
         const std::string& owner,
         const std::string& repo,
-        const std::string& currentVersion);
+        const std::string& currentVersion,
+        bool includePrerelease = false);
 
     static std::filesystem::path UpdateDownloadDir();
     static std::wstring InstallerFileName(const std::string& tag, const std::wstring& assetName);

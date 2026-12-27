@@ -5,11 +5,14 @@
 #endif
 #include <windows.h>
 #include <shlobj.h>
+#include <tlhelp32.h>
 
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <cwctype>
 #include <filesystem>
+#include <vector>
 
 namespace byteon {
 
@@ -122,7 +125,65 @@ void EnumerateFolder(int csidl, const std::wstring& label, std::vector<StartupAp
     }
 }
 
+std::wstring ExtractExePath(const std::wstring& command) {
+    size_t start = command.find_first_not_of(L" \t");
+    if (start == std::wstring::npos) return {};
+    std::wstring raw;
+    if (command[start] == L'"') {
+        const size_t end = command.find(L'"', start + 1);
+        raw = command.substr(start + 1, end == std::wstring::npos ? std::wstring::npos : end - start - 1);
+    } else {
+        const size_t end = command.find_first_of(L" \t", start);
+        raw = command.substr(start, end == std::wstring::npos ? std::wstring::npos : end - start);
+    }
+    if (raw.empty()) return {};
+    wchar_t expanded[1024]{};
+    const DWORD n = ExpandEnvironmentStringsW(raw.c_str(), expanded, 1024);
+    if (n > 0 && n <= 1024) return std::wstring(expanded);
+    return raw;
+}
+
+std::wstring LowerFileName(const std::wstring& path) {
+    const size_t slash = path.find_last_of(L"\\/");
+    std::wstring name = slash == std::wstring::npos ? path : path.substr(slash + 1);
+    for (auto& c : name) c = static_cast<wchar_t>(towlower(c));
+    return name;
+}
+
+std::vector<std::wstring> RunningProcessNames() {
+    std::vector<std::wstring> names;
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap == INVALID_HANDLE_VALUE) return names;
+    PROCESSENTRY32W pe{};
+    pe.dwSize = sizeof(pe);
+    if (Process32FirstW(snap, &pe)) {
+        do {
+            std::wstring n = pe.szExeFile;
+            for (auto& c : n) c = static_cast<wchar_t>(towlower(c));
+            names.push_back(std::move(n));
+        } while (Process32NextW(snap, &pe));
+    }
+    CloseHandle(snap);
+    return names;
+}
+
 } // namespace
+
+StartupImpact StartupAppsManager::ClassifyImpact(uint64_t exeBytes, bool found) {
+    if (!found) return StartupImpact::Unknown;
+    if (exeBytes >= 20ULL * 1024ULL * 1024ULL) return StartupImpact::High;
+    if (exeBytes >= 2ULL * 1024ULL * 1024ULL) return StartupImpact::Medium;
+    return StartupImpact::Low;
+}
+
+const wchar_t* StartupAppsManager::ImpactLabel(StartupImpact impact) {
+    switch (impact) {
+    case StartupImpact::High: return L"High";
+    case StartupImpact::Medium: return L"Medium";
+    case StartupImpact::Low: return L"Low";
+    default: return L"Unknown";
+    }
+}
 
 std::vector<StartupAppItem> StartupAppsManager::Enumerate() {
     std::vector<StartupAppItem> items;
@@ -132,8 +193,26 @@ std::vector<StartupAppItem> StartupAppsManager::Enumerate() {
     EnumerateFolder(CSIDL_STARTUP, L"User Startup Folder", items);
     EnumerateFolder(CSIDL_COMMON_STARTUP, L"All Users Startup Folder", items);
 
+    const auto running = RunningProcessNames();
+    for (auto& item : items) {
+        const std::wstring exe = ExtractExePath(item.command);
+        bool found = false;
+        if (!exe.empty()) {
+            WIN32_FILE_ATTRIBUTE_DATA fad{};
+            if (GetFileAttributesExW(exe.c_str(), GetFileExInfoStandard, &fad) &&
+                !(fad.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) {
+                item.exeBytes = (static_cast<uint64_t>(fad.nFileSizeHigh) << 32) | fad.nFileSizeLow;
+                found = true;
+            }
+            const std::wstring lowerName = LowerFileName(exe);
+            item.runningNow = std::find(running.begin(), running.end(), lowerName) != running.end();
+        }
+        item.impact = ClassifyImpact(item.exeBytes, found);
+    }
+
     std::sort(items.begin(), items.end(), [](const StartupAppItem& a, const StartupAppItem& b) {
-        return _wcsicmp(a.name.c_str(), b.name.c_str()) < 0;
+        return static_cast<int>(a.impact) > static_cast<int>(b.impact) ||
+            (a.impact == b.impact && _wcsicmp(a.name.c_str(), b.name.c_str()) < 0);
     });
     return items;
 }

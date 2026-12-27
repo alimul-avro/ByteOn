@@ -165,6 +165,8 @@ struct GeneralConfig {
     bool startMinimized = false;
     bool minimizeToTray = true;
     bool checkUpdates = true;
+    int updateChannel = 0; // 0 = Stable, 1 = Beta
+    std::string skippedUpdateTag;
     std::string language = "en-US";
     bool firstLaunchCompleted = false;
     bool sidebarCollapsed = false;
@@ -195,10 +197,16 @@ struct AlertConfig {
     int sustainSeconds = 5;
     bool trayNotifications = true;
     bool taskbarFlash = true;
+    bool quietHours = false;
+    int quietStartHour = 23;
+    int quietEndHour = 7;
 
     JsonValue ToJson() const;
     static AlertConfig FromJson(const JsonValue& v);
 };
+
+// Returns true when the local hour is inside the quiet range (supports ranges across midnight).
+bool IsQuietHour(int hour, int startHour, int endHour);
 
 struct AdvancedConfig {
     int logLevel = 1; // Info

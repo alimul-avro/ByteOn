@@ -2,6 +2,22 @@
 
 All notable changes to **ByteOn – System Monitor** are documented in this file.
 
+## [1.3.0] - 2026-12-27
+
+### Added
+- **Disk Analyzer tools:** **Large Files (>100 MB)** lists the biggest files in the scan. **Find Duplicates** groups equal files by size and quick hash. **Temp Cleanup** lists %TEMP% items older than 7 days. Each row can open Explorer or move the item to the Recycle Bin. Tools run only when clicked and can be cancelled.
+- **Startup impact report:** The Startup Apps tab shows an estimated impact (High / Medium / Low / Unknown) from the startup program file size, a running marker, and enabled counts.
+- **Tray quick actions:** The tray popover now has **Free RAM**, **Empty Temp**, **Task Manager** and **Updates** buttons. Free RAM and Empty Temp run in the background and show a tray notification.
+- **Process tree view:** New **Tree** button shows parent and child processes as an indented tree.
+- **Network per-process view:** The Network page lists the top apps by open TCP/UDP connections.
+- **Alert history and quiet hours:** Alerts are saved to `alerts_history.log` and the last 5 show in Settings > Monitoring. Quiet hours stop tray balloons at night.
+- **Export / Import All Settings:** One JSON file holds config, custom profiles and custom themes (Settings > Advanced).
+- **Update channel:** Choose **Stable** or **Beta**, or **Skip** a version from the update prompt.
+
+### Changed
+- Background work (update check, download, analyzer tools, tray quick actions) runs at below-normal thread priority.
+- Automated test suite extended to 118 checks.
+
 ## [1.2.0] - 2026-12-27
 
 ### Added

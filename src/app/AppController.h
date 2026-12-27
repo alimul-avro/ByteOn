@@ -13,8 +13,10 @@
 #include "../core/UpdateChecker.h"
 #include <atomic>
 #include <cstdint>
+#include <functional>
 #include <mutex>
 #include <thread>
+#include <vector>
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -51,6 +53,12 @@ private:
     void HandleUpdateCheckResult();
     void PromptInstallReadyUpdate();
     void InstallReadyUpdate();
+    void ExportAllSettings();
+    void ImportAllSettings();
+    void RunFreeRam();
+    void EmptyTempNow();
+    void RunBackgroundTask(std::function<void()> task);
+    void PostToast(const std::wstring& title, const std::wstring& body);
     void ApplyProfile(const std::string& profileId, bool commitImmediately = true);
     void ApplyPreset(const std::string& presetId, bool commitImmediately = true);
     void ResetDefaults();
@@ -87,6 +95,9 @@ private:
     std::mutex alertMutex_;
     std::wstring pendingAlertTitle_;
     std::wstring pendingAlertBody_;
+    std::wstring pendingToastTitle_;
+    std::wstring pendingToastBody_;
+    std::vector<std::wstring> alertHistory_;
 
     std::mutex updateMutex_;
     UpdatePhase updatePhase_ = UpdatePhase::Idle;
@@ -96,9 +107,11 @@ private:
     uint64_t updateDownloaded_ = 0;
     uint64_t updateTotal_ = 0;
     bool updateUserInitiated_ = false;
+    bool updateSkipped_ = false;
     std::atomic<bool> updateCheckRunning_{false};
     std::atomic<bool> updateCancel_{false};
     std::thread updateThread_;
+    std::thread bgThread_;
 
     std::atomic<bool> shuttingDown_{false};
     static constexpr UINT WM_BYTEON_SNAPSHOT = WM_APP + 10;

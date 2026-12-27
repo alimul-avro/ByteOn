@@ -116,6 +116,28 @@ bool WinHttpGetString(const std::wstring& host, const std::wstring& path, std::s
     return !bodyOut.empty();
 }
 
+void FillReleaseInfo(const JsonValue& rel, ReleaseUpdateInfo& info, const std::string& currentVersion) {
+    info.latestTag = rel.Get("tag_name").AsString();
+    info.releaseUrl = Utf8ToWide(rel.Get("html_url").AsString());
+    info.available = UpdateChecker::IsNewerVersion(info.latestTag, currentVersion);
+    info.assetUrl.clear();
+    info.assetName.clear();
+    info.assetSize = 0;
+    if (rel.Has("assets") && rel.Get("assets").IsArray()) {
+        for (const auto& asset : rel.Get("assets").AsArray()) {
+            const std::string name = asset.Get("name").AsString();
+            const std::string url = asset.Get("browser_download_url").AsString();
+            if (name.find("setup.exe") != std::string::npos ||
+                (info.assetUrl.empty() && name.size() > 4 && name.substr(name.size() - 4) == ".exe")) {
+                info.assetName = Utf8ToWide(name);
+                info.assetUrl = Utf8ToWide(url);
+                const auto& sizeVal = asset.Get("size");
+                info.assetSize = sizeVal.IsNumber() ? sizeVal.AsUInt64(0) : 0;
+            }
+        }
+    }
+}
+
 } // namespace
 
 std::filesystem::path UpdateChecker::UpdateDownloadDir() {
@@ -156,8 +178,30 @@ bool UpdateChecker::IsNewerVersion(const std::string& latestTag, const std::stri
 ReleaseUpdateInfo UpdateChecker::CheckLatestGitHubRelease(
     const std::string& owner,
     const std::string& repo,
-    const std::string& currentVersion) {
+    const std::string& currentVersion,
+    bool includePrerelease) {
     ReleaseUpdateInfo info;
+    if (includePrerelease) {
+        std::string jsonBody;
+        const std::wstring listPath = Utf8ToWide("/repos/" + owner + "/" + repo + "/releases?per_page=10");
+        if (!WinHttpGetString(L"api.github.com", listPath, jsonBody, info.error)) {
+            return info;
+        }
+        auto parsedList = JsonValue::Parse(jsonBody);
+        if (!parsedList || !parsedList->IsArray()) {
+            info.error = L"Invalid JSON from GitHub Releases API.";
+            return info;
+        }
+        for (const auto& rel : parsedList->AsArray()) {
+            if (!rel.IsObject() || rel.Get("draft").AsBool(false)) continue;
+            FillReleaseInfo(rel, info, currentVersion);
+            info.success = true;
+            return info;
+        }
+        info.error = L"No GitHub release found.";
+        return info;
+    }
+
     std::wstring path = Utf8ToWide("/repos/" + owner + "/" + repo + "/releases/latest");
     std::string jsonBody;
     if (!WinHttpGetString(L"api.github.com", path, jsonBody, info.error)) {
@@ -171,23 +215,7 @@ ReleaseUpdateInfo UpdateChecker::CheckLatestGitHubRelease(
     }
 
     info.success = true;
-    info.latestTag = parsed->Get("tag_name").AsString();
-    info.releaseUrl = Utf8ToWide(parsed->Get("html_url").AsString());
-    info.available = IsNewerVersion(info.latestTag, currentVersion);
-
-    if (parsed->Has("assets") && parsed->Get("assets").IsArray()) {
-        for (const auto& asset : parsed->Get("assets").AsArray()) {
-            const std::string name = asset.Get("name").AsString();
-            const std::string url = asset.Get("browser_download_url").AsString();
-            if (name.find("setup.exe") != std::string::npos ||
-                (info.assetUrl.empty() && name.size() > 4 && name.substr(name.size() - 4) == ".exe")) {
-                info.assetName = Utf8ToWide(name);
-                info.assetUrl = Utf8ToWide(url);
-                const auto& sizeVal = asset.Get("size");
-                info.assetSize = sizeVal.IsNumber() ? sizeVal.AsUInt64(0) : 0;
-            }
-        }
-    }
+    FillReleaseInfo(*parsed, info, currentVersion);
     return info;
 }
 

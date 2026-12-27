@@ -175,6 +175,8 @@ JsonValue GeneralConfig::ToJson() const {
     v.Set("startMinimized", startMinimized);
     v.Set("minimizeToTray", minimizeToTray);
     v.Set("checkUpdates", checkUpdates);
+    v.Set("updateChannel", updateChannel);
+    v.Set("skippedUpdateTag", skippedUpdateTag);
     v.Set("language", language);
     v.Set("firstLaunchCompleted", firstLaunchCompleted);
     v.Set("sidebarCollapsed", sidebarCollapsed);
@@ -189,6 +191,8 @@ GeneralConfig GeneralConfig::FromJson(const JsonValue& v) {
     if (v.Has("startMinimized")) g.startMinimized = v.Get("startMinimized").AsBool(false);
     if (v.Has("minimizeToTray")) g.minimizeToTray = v.Get("minimizeToTray").AsBool(true);
     if (v.Has("checkUpdates")) g.checkUpdates = v.Get("checkUpdates").AsBool(false);
+    if (v.Has("updateChannel")) g.updateChannel = std::clamp(v.Get("updateChannel").AsInt(0), 0, 1);
+    if (v.Has("skippedUpdateTag")) g.skippedUpdateTag = v.Get("skippedUpdateTag").AsString("");
     if (v.Has("language")) g.language = v.Get("language").AsString("en-US");
     if (v.Has("firstLaunchCompleted")) g.firstLaunchCompleted = v.Get("firstLaunchCompleted").AsBool(false);
     if (v.Has("sidebarCollapsed")) g.sidebarCollapsed = v.Get("sidebarCollapsed").AsBool(false);
@@ -229,6 +233,9 @@ JsonValue AlertConfig::ToJson() const {
     v.Set("sustainSeconds", sustainSeconds);
     v.Set("trayNotifications", trayNotifications);
     v.Set("taskbarFlash", taskbarFlash);
+    v.Set("quietHours", quietHours);
+    v.Set("quietStartHour", quietStartHour);
+    v.Set("quietEndHour", quietEndHour);
     return v;
 }
 
@@ -243,7 +250,19 @@ AlertConfig AlertConfig::FromJson(const JsonValue& v) {
     if (v.Has("sustainSeconds")) a.sustainSeconds = std::clamp(v.Get("sustainSeconds").AsInt(5), 1, 60);
     if (v.Has("trayNotifications")) a.trayNotifications = v.Get("trayNotifications").AsBool(true);
     if (v.Has("taskbarFlash")) a.taskbarFlash = v.Get("taskbarFlash").AsBool(true);
+    if (v.Has("quietHours")) a.quietHours = v.Get("quietHours").AsBool(false);
+    if (v.Has("quietStartHour")) a.quietStartHour = std::clamp(v.Get("quietStartHour").AsInt(23), 0, 23);
+    if (v.Has("quietEndHour")) a.quietEndHour = std::clamp(v.Get("quietEndHour").AsInt(7), 0, 23);
     return a;
+}
+
+bool IsQuietHour(int hour, int startHour, int endHour) {
+    if (hour < 0 || hour > 23) return false;
+    const int start = std::clamp(startHour, 0, 23);
+    const int end = std::clamp(endHour, 0, 23);
+    if (start == end) return false;
+    if (start < end) return hour >= start && hour < end;
+    return hour >= start || hour < end;
 }
 
 JsonValue AdvancedConfig::ToJson() const {

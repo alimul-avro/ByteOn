@@ -31,6 +31,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cwchar>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -919,6 +920,18 @@ int main(int argc, char** argv) {
         std::error_code cancelEc;
         std::filesystem::remove(cancelPath, cancelEc);
         Check(cancelOk && !cancelErr.empty(), "UpdateChecker stops a background download when cancelled");
+
+        Check(IsQuietHour(23, 23, 7) && IsQuietHour(3, 23, 7) && !IsQuietHour(12, 23, 7) &&
+              !IsQuietHour(7, 23, 7) && IsQuietHour(9, 9, 17) && !IsQuietHour(17, 9, 17) &&
+              !IsQuietHour(5, 5, 5),
+              "IsQuietHour handles day and overnight quiet ranges");
+
+        Check(StartupAppsManager::ClassifyImpact(30ULL * 1024 * 1024, true) == StartupImpact::High &&
+              StartupAppsManager::ClassifyImpact(3ULL * 1024 * 1024, true) == StartupImpact::Medium &&
+              StartupAppsManager::ClassifyImpact(1024, true) == StartupImpact::Low &&
+              StartupAppsManager::ClassifyImpact(30ULL * 1024 * 1024, false) == StartupImpact::Unknown &&
+              wcscmp(StartupAppsManager::ImpactLabel(StartupImpact::High), L"High") == 0,
+              "StartupAppsManager estimates startup impact from file size");
     }
 
     // Disk Analyzer scanner, tree operations and background state
@@ -971,6 +984,41 @@ int main(int argc, char** argv) {
         az.ClearResults();
         Check(!az.HasResults() && !az.IsScanning(),
               "AnalyzerState clears results and frees the tree");
+        fs::remove_all(root, ec);
+    }
+
+    // Analyzer extra tools: large files, duplicate finder and temp helpers
+    {
+        namespace fs = std::filesystem;
+        const fs::path root = fs::temp_directory_path() / L"byteon_tools_test";
+        std::error_code ec;
+        fs::remove_all(root, ec);
+        fs::create_directories(root / L"a");
+        auto write = [](const fs::path& p, const std::string& s) {
+            std::ofstream f(p, std::ios::binary);
+            f.write(s.data(), static_cast<std::streamsize>(s.size()));
+        };
+        const std::string payload(20000, 'q');
+        write(root / L"a" / L"one.bin", payload);
+        write(root / L"a" / L"two.bin", payload);
+        write(root / L"three.bin", "small");
+
+        ScanProgress sp;
+        auto tree = ScanDirectory(root.wstring(), sp);
+        std::vector<ScannedFile> large;
+        if (tree) CollectLargeFiles(*tree, 10000, 10, large);
+        Check(large.size() == 2 && large[0].size == payload.size(),
+              "CollectLargeFiles lists files above the size limit, largest first");
+
+        std::vector<ScannedFile> allFiles;
+        if (tree) CollectLargeFiles(*tree, 1, 100, allFiles);
+        ScanProgress dupProgress;
+        auto dups = FindDuplicateFilesInList(allFiles, dupProgress);
+        Check(dups.size() == 1 && dups[0].paths.size() == 2 && dups[0].size == payload.size(),
+              "FindDuplicateFilesInList groups equal files by size and quick hash");
+        dupProgress.cancel.store(true);
+        auto cancelledDups = FindDuplicateFilesInList(allFiles, dupProgress);
+        Check(cancelledDups.empty(), "FindDuplicateFilesInList stops when cancelled");
         fs::remove_all(root, ec);
     }
 

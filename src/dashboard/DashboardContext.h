@@ -70,6 +70,8 @@ struct DashboardState {
     int processFilterMode = 0; // 0 = All, 1 = Active CPU (>0.1%), 2 = High Memory (>100 MB)
     ProcessesSubTab processesTab = ProcessesSubTab::Running;
     bool processGroupByApp = true;
+    bool processTreeMode = false;
+    std::vector<std::wstring> alertHistory;
     std::wstring processSearchQuery;
     std::wstring selectedProcessGroupKey;
     std::unordered_set<std::wstring> expandedProcessGroups;
@@ -97,6 +99,8 @@ struct DashboardState {
     std::function<void()> onExportDiagnostics;
     std::function<void()> onRequestProcessRefresh;
     std::function<void()> onCheckUpdates;
+    std::function<void()> onExportAllSettings;
+    std::function<void()> onImportAllSettings;
     std::function<void()> onToggleBenchmarkRecord;
 };
 

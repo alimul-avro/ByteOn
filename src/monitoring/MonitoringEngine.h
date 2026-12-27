@@ -43,6 +43,9 @@ struct AlertSettings {
     int tempThresholdC = 85;
     int batteryLowPct = 20;
     int sustainSeconds = 5;
+    bool quietHours = false;
+    int quietStartHour = 23;
+    int quietEndHour = 7;
 };
 
 class MonitoringEngine {

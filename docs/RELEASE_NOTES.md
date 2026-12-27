@@ -1,7 +1,29 @@
-# ByteOn – System Monitor v1.2.0 Release Notes
+# ByteOn – System Monitor v1.3.0 Release Notes
 
 **Tagline:** *Every Byte. Every Detail.*
 **Target Platform:** Windows 10 & Windows 11 (x64)
+
+---
+
+## What's New in v1.3.0
+
+### Disk Analyzer tools
+- **Large Files (>100 MB):** Lists the largest files in the current scan. Open Explorer or move a file to the Recycle Bin.
+- **Find Duplicates:** Groups equal files by size and a quick content hash. Keep the first copy and delete the others.
+- **Temp Cleanup:** Lists Temp folder items older than 7 days. Delete moves them to the Recycle Bin.
+- Tools run only when clicked. Duplicate and Temp scans run on a background thread and can be cancelled.
+
+### Other new features
+- **Startup impact report:** Startup Apps shows High / Medium / Low / Unknown impact from file size, a marker for running apps, and enabled counts.
+- **Tray quick actions:** Free RAM, Empty Temp, Task Manager and Updates in the tray popover.
+- **Process tree:** New Tree view shows parent and child processes indented.
+- **Network per-process view:** Top apps by open TCP/UDP connections on the Network page.
+- **Alert history and quiet hours:** Last 5 alerts in Settings > Monitoring, full log in `alerts_history.log`, quiet hours to stop night balloons.
+- **Export / Import All Settings:** One JSON file for config, custom profiles and custom themes.
+- **Update channel and skip:** Stable or Beta channel, and a Skip option in the update prompt.
+
+### Tests
+- Automated test suite now has **118 checks**.
 
 ---
 

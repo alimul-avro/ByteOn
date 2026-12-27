@@ -8,9 +8,11 @@
 
 #include <commdlg.h>
 #include <shellapi.h>
+#include <tlhelp32.h>
 #include <algorithm>
 #include <chrono>
 #include <ctime>
+#include <fstream>
 #include <iomanip>
 #include <sstream>
 
@@ -20,6 +22,7 @@ namespace {
 constexpr const wchar_t* kHostWndClass = L"ByteOnAppCoordinatorClass";
 constexpr UINT WM_BYTEON_ALERT = WM_APP + 2;
 constexpr UINT WM_BYTEON_UPDATE_RESULT = WM_APP + 3;
+constexpr UINT WM_BYTEON_TOAST = WM_APP + 12;
 
 enum HotkeyId : int {
     HkShowDashboard = 101,
@@ -92,13 +95,22 @@ bool AppController::Initialize(HINSTANCE hInst, bool startMinimized, int initial
         config_.alerts.ramThresholdPct,
         config_.alerts.tempThresholdC,
         config_.alerts.batteryLowPct,
-        config_.alerts.sustainSeconds
+        config_.alerts.sustainSeconds,
+        config_.alerts.quietHours,
+        config_.alerts.quietStartHour,
+        config_.alerts.quietEndHour
     });
     monitoring_.SetAlertCallback([this](const std::wstring& title, const std::wstring& body) {
         {
             std::lock_guard<std::mutex> lk(alertMutex_);
             pendingAlertTitle_ = title;
             pendingAlertBody_ = body;
+            SYSTEMTIME st{};
+            GetLocalTime(&st);
+            wchar_t stamp[48]{};
+            std::swprintf(stamp, 48, L"%04d-%02d-%02d %02d:%02d", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute);
+            alertHistory_.push_back(std::wstring(stamp) + L"  " + body);
+            if (alertHistory_.size() > 50) alertHistory_.erase(alertHistory_.begin());
         }
         if (hostHwnd_ && IsWindow(hostHwnd_)) {
             PostMessageW(hostHwnd_, WM_BYTEON_ALERT, 0, 0);
@@ -161,7 +173,11 @@ bool AppController::Initialize(HINSTANCE hInst, bool startMinimized, int initial
             draftConfig_.monitoring.lowEndMode = config_.monitoring.lowEndMode;
             OnConfigChanged(true);
             popoverWnd_.UpdateState(monitoring_.GetLatestSnapshot(), config_, ResolveMainTheme());
-        });
+        },
+        [this]() { RunFreeRam(); },
+        [this]() { EmptyTempNow(); },
+        [this]() { ShellExecuteW(nullptr, L"open", L"taskmgr.exe", nullptr, nullptr, SW_SHOWNORMAL); },
+        [this]() { StartUpdateCheck(true); });
 
     dashboardWnd_.SetOnRequestExit([this]() { PostQuitMessage(0); });
     dashboardWnd_.SetOnPageStateChanged([this](bool visible, DashboardPage page) {
@@ -183,6 +199,8 @@ bool AppController::Initialize(HINSTANCE hInst, bool startMinimized, int initial
     ds.onExportDiagnostics = [this]() { ExportDiagnostics(); };
     ds.onRequestProcessRefresh = [this]() { monitoring_.RequestImmediateSample(); };
     ds.onCheckUpdates = [this]() { StartUpdateCheck(true); };
+    ds.onExportAllSettings = [this]() { ExportAllSettings(); };
+    ds.onImportAllSettings = [this]() { ImportAllSettings(); };
 
     subToken_ = monitoring_.Subscribe([this](const std::shared_ptr<const SystemSnapshot>&) {
         if (hostHwnd_ && IsWindow(hostHwnd_)) {
@@ -229,6 +247,9 @@ void AppController::Shutdown() {
 
     if (updateThread_.joinable()) {
         updateThread_.join();
+    }
+    if (bgThread_.joinable()) {
+        bgThread_.join();
     }
 
     if (subToken_ != 0) {
@@ -309,7 +330,10 @@ void AppController::OnConfigChanged(bool saveNow) {
         config_.alerts.ramThresholdPct,
         config_.alerts.tempThresholdC,
         config_.alerts.batteryLowPct,
-        config_.alerts.sustainSeconds
+        config_.alerts.sustainSeconds,
+        config_.alerts.quietHours,
+        config_.alerts.quietStartHour,
+        config_.alerts.quietEndHour
     });
     Logger::Instance().SetLevel(static_cast<LogLevel>(std::clamp(config_.advanced.logLevel, 0, 3)));
     SyncHotkeys();
@@ -669,10 +693,29 @@ LRESULT AppController::HandleHostMessage(UINT msg, WPARAM wParam, LPARAM lParam)
             std::lock_guard<std::mutex> lk(alertMutex_);
             title.swap(pendingAlertTitle_);
             body.swap(pendingAlertBody_);
+            dashboardWnd_.State().alertHistory = alertHistory_;
+        }
+        if (!body.empty() && !dataDir_.empty()) {
+            std::string logText;
+            for (const auto& h : dashboardWnd_.State().alertHistory) {
+                logText += WideToUtf8(h) + "\n";
+            }
+            WriteTextFileUtf8Atomic(dataDir_ / L"alerts_history.log", logText);
         }
         if (config_.alerts.trayNotifications && !body.empty()) {
             trayIcon_.ShowBalloonAlert(title, body);
         }
+        return 0;
+    }
+
+    case WM_BYTEON_TOAST: {
+        std::wstring title, body;
+        {
+            std::lock_guard<std::mutex> lk(alertMutex_);
+            title.swap(pendingToastTitle_);
+            body.swap(pendingToastBody_);
+        }
+        if (!body.empty()) trayIcon_.ShowBalloonAlert(title, body);
         return 0;
     }
 
@@ -762,12 +805,16 @@ void AppController::StartUpdateCheck(bool userInitiated) {
         updateDownloaded_ = 0;
         updateTotal_ = 0;
         updateUserInitiated_ = userInitiated;
+        updateSkipped_ = false;
     }
     if (userInitiated) {
         dashboardWnd_.State().statusBanner = L"Checking for updates...";
         dashboardWnd_.RefreshState();
     }
-    updateThread_ = std::thread([this, userInitiated]() {
+    const bool includePrerelease = (config_.general.updateChannel == 1);
+    const std::string skippedTag = config_.general.skippedUpdateTag;
+    updateThread_ = std::thread([this, userInitiated, includePrerelease, skippedTag]() {
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
         if (!userInitiated) {
             for (int i = 0; i < 30 && !shuttingDown_ && !updateCancel_.load(); ++i) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -777,7 +824,7 @@ void AppController::StartUpdateCheck(bool userInitiated) {
             updateCheckRunning_.store(false);
             return;
         }
-        ReleaseUpdateInfo res = UpdateChecker::CheckLatestGitHubRelease("alimul-avro", "ByteOn", BYTEON_VERSION_UTF8);
+        ReleaseUpdateInfo res = UpdateChecker::CheckLatestGitHubRelease("alimul-avro", "ByteOn", BYTEON_VERSION_UTF8, includePrerelease);
         if (shuttingDown_ || updateCancel_.load()) {
             updateCheckRunning_.store(false);
             return;
@@ -803,6 +850,17 @@ void AppController::StartUpdateCheck(bool userInitiated) {
             {
                 std::lock_guard<std::mutex> lk(updateMutex_);
                 updatePhase_ = UpdatePhase::UpToDate;
+            }
+            updateCheckRunning_.store(false);
+            postResult();
+            return;
+        }
+        if (!skippedTag.empty() && res.latestTag == skippedTag) {
+            {
+                std::lock_guard<std::mutex> lk(updateMutex_);
+                updatePhase_ = UpdatePhase::UpToDate;
+                updateVersion_ = Utf8ToWide(res.latestTag);
+                updateSkipped_ = true;
             }
             updateCheckRunning_.store(false);
             postResult();
@@ -890,6 +948,7 @@ void AppController::HandleUpdateCheckResult() {
     std::wstring version, path, err;
     uint64_t done = 0, total = 0;
     bool userInit = false;
+    bool skipped = false;
     {
         std::lock_guard<std::mutex> lk(updateMutex_);
         phase = updatePhase_;
@@ -899,6 +958,7 @@ void AppController::HandleUpdateCheckResult() {
         done = updateDownloaded_;
         total = updateTotal_;
         userInit = updateUserInitiated_;
+        skipped = updateSkipped_;
     }
 
     auto& ds = dashboardWnd_.State();
@@ -917,7 +977,9 @@ void AppController::HandleUpdateCheckResult() {
     }
     case UpdatePhase::UpToDate:
         if (userInit) {
-            ds.statusBanner = L"ByteOn is up to date (v" BYTEON_VERSION_WSTR L").";
+            ds.statusBanner = skipped
+                ? (L"Version " + version + L" was skipped. Check again after the next release.")
+                : (L"ByteOn is up to date (v" BYTEON_VERSION_WSTR L").");
             dashboardWnd_.RefreshState();
         }
         break;
@@ -963,10 +1025,22 @@ void AppController::PromptInstallReadyUpdate() {
     const HWND owner = (dashHwnd && IsWindowVisible(dashHwnd)) ? dashHwnd : nullptr;
     const std::wstring prompt = L"ByteOn " + version +
         L" has been downloaded in the background and is ready to install.\n\n"
-        L"Install now?\n\n"
-        L"ByteOn will close, install the update and start again.";
-    if (MessageBoxW(owner, prompt.c_str(), L"ByteOn Update Ready", MB_YESNO | MB_ICONINFORMATION) == IDYES) {
+        L"Yes: install now. ByteOn will close, install the update and start again.\n"
+        L"No: install later from Check for Updates.\n"
+        L"Cancel: skip this version.";
+    const int choice = MessageBoxW(owner, prompt.c_str(), L"ByteOn Update Ready", MB_YESNOCANCEL | MB_ICONINFORMATION);
+    if (choice == IDYES) {
         InstallReadyUpdate();
+    } else if (choice == IDCANCEL) {
+        config_.general.skippedUpdateTag = WideToUtf8(version);
+        config_.SaveToFile(configPath_);
+        {
+            std::lock_guard<std::mutex> lk(updateMutex_);
+            updatePhase_ = UpdatePhase::Idle;
+            updateInstallerPath_.clear();
+        }
+        dashboardWnd_.State().statusBanner = L"Version " + version + L" skipped. Check again after the next release.";
+        dashboardWnd_.RefreshState();
     } else {
         dashboardWnd_.State().statusBanner = L"ByteOn " + version +
             L" is ready to install. Click Check for Updates to install it.";
@@ -993,6 +1067,144 @@ void AppController::InstallReadyUpdate() {
         return;
     }
     PostQuitMessage(0);
+}
+
+void AppController::RunBackgroundTask(std::function<void()> task) {
+    if (shuttingDown_) return;
+    if (bgThread_.joinable()) bgThread_.join();
+    bgThread_ = std::thread([this, task = std::move(task)]() {
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+        task();
+    });
+}
+
+void AppController::PostToast(const std::wstring& title, const std::wstring& body) {
+    if (shuttingDown_) return;
+    {
+        std::lock_guard<std::mutex> lk(alertMutex_);
+        pendingToastTitle_ = title;
+        pendingToastBody_ = body;
+    }
+    if (hostHwnd_ && IsWindow(hostHwnd_)) {
+        PostMessageW(hostHwnd_, WM_BYTEON_TOAST, 0, 0);
+    }
+}
+
+void AppController::RunFreeRam() {
+    RunBackgroundTask([this]() {
+        HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        uint32_t trimmed = 0, total = 0;
+        if (snap != INVALID_HANDLE_VALUE) {
+            PROCESSENTRY32W pe{};
+            pe.dwSize = sizeof(pe);
+            if (Process32FirstW(snap, &pe)) {
+                do {
+                    ++total;
+                    HANDLE hp = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_SET_QUOTA, FALSE, pe.th32ProcessID);
+                    if (hp) {
+                        if (SetProcessWorkingSetSize(hp, static_cast<SIZE_T>(-1), static_cast<SIZE_T>(-1)) != FALSE) {
+                            ++trimmed;
+                        }
+                        CloseHandle(hp);
+                    }
+                } while (Process32NextW(snap, &pe));
+            }
+            CloseHandle(snap);
+        }
+        PostToast(L"ByteOn Free RAM", L"Trimmed the working set of " + std::to_wstring(trimmed) +
+            L" of " + std::to_wstring(total) + L" processes.");
+    });
+}
+
+void AppController::EmptyTempNow() {
+    RunBackgroundTask([this]() {
+        auto items = ScanTempLeftovers(7, 2000);
+        uint32_t removed = 0;
+        const uint64_t freed = DeleteTempLeftovers(items, removed);
+        PostToast(L"ByteOn Temp Cleanup", L"Moved " + std::to_wstring(removed) +
+            L" Temp items older than 7 days to the Recycle Bin (" + FormatBytes(freed, 1) + L").");
+    });
+}
+
+void AppController::ExportAllSettings() {
+    wchar_t fileBuf[MAX_PATH] = L"byteon_all_settings.json";
+    OPENFILENAMEW ofn{};
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = dashboardWnd_.GetHwnd();
+    ofn.lpstrFilter = L"JSON Files (*.json)\0*.json\0";
+    ofn.lpstrFile = fileBuf;
+    ofn.nMaxFile = MAX_PATH;
+    ofn.lpstrDefExt = L"json";
+    ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST;
+    if (!GetSaveFileNameW(&ofn)) return;
+
+    JsonValue root = JsonValue::MakeObject();
+    root.Set("format", "byteon-all-settings-1");
+    root.Set("config", config_.ToJson());
+    JsonValue profiles = JsonValue::MakeArray();
+    for (const auto& p : profileManager_.GetAllProfiles()) {
+        if (!p.builtin) profiles.Push(p.ToJson());
+    }
+    root.Set("profiles", std::move(profiles));
+    JsonValue themes = JsonValue::MakeArray();
+    for (const auto& t : themeEngine_.GetAllThemes()) {
+        if (!t.builtin) themes.Push(t.ToJson());
+    }
+    root.Set("themes", std::move(themes));
+
+    const bool ok = WriteTextFileUtf8Atomic(fileBuf, root.Dump(2));
+    dashboardWnd_.State().statusBanner = ok ? L"All settings exported." : L"Could not write the settings file.";
+    dashboardWnd_.RefreshState();
+}
+
+void AppController::ImportAllSettings() {
+    wchar_t fileBuf[MAX_PATH]{};
+    OPENFILENAMEW ofn{};
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = dashboardWnd_.GetHwnd();
+    ofn.lpstrFilter = L"JSON Files (*.json)\0*.json\0";
+    ofn.lpstrFile = fileBuf;
+    ofn.nMaxFile = MAX_PATH;
+    ofn.lpstrDefExt = L"json";
+    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
+    if (!GetOpenFileNameW(&ofn)) return;
+
+    auto txt = ReadTextFileUtf8(fileBuf);
+    auto parsed = txt ? JsonValue::Parse(*txt) : std::nullopt;
+    if (!parsed || !parsed->IsObject()) {
+        dashboardWnd_.State().statusBanner = L"Invalid settings file.";
+        dashboardWnd_.RefreshState();
+        return;
+    }
+
+    int importedProfiles = 0;
+    int importedThemes = 0;
+    if (parsed->Has("themes") && parsed->Get("themes").IsArray()) {
+        for (const auto& tj : parsed->Get("themes").AsArray()) {
+            ThemeDefinition th = ThemeDefinition::FromJson(tj, true);
+            if (!th.id.empty() && themeEngine_.SaveCustomTheme(th)) ++importedThemes;
+        }
+    }
+    if (parsed->Has("profiles") && parsed->Get("profiles").IsArray()) {
+        for (const auto& pj : parsed->Get("profiles").AsArray()) {
+            auto pe = ProfileEntry::FromJson(pj, true);
+            if (pe) {
+                profileManager_.CreateProfileFromCurrent(pe->name, pe->config);
+                ++importedProfiles;
+            }
+        }
+    }
+    if (parsed->Has("config") && parsed->Get("config").IsObject()) {
+        config_ = AppConfig::FromJson(parsed->Get("config"));
+        config_.general.firstLaunchCompleted = true;
+        draftConfig_ = config_;
+        dashboardWnd_.State().hasPendingSettings = false;
+        dashboardWnd_.State().hasDraftTheme = false;
+        OnConfigChanged(true);
+    }
+    dashboardWnd_.State().statusBanner = L"Imported settings, " + std::to_wstring(importedProfiles) +
+        L" profiles and " + std::to_wstring(importedThemes) + L" themes.";
+    dashboardWnd_.RefreshState();
 }
 
 } // namespace byteon

@@ -176,6 +176,174 @@ float DashboardPages::RenderAnalyzer(ID2D1RenderTarget* rt, float x, float y, fl
     }
     curY += scanCardH + 12.0f;
 
+    // ---- EXTRA TOOLS CARD ----
+    {
+        const float toolsH = 64.0f;
+        UiToolkit::DrawCard(rt, D2D1::RectF(x, curY, x + w, curY + toolsH), th);
+        UiToolkit::DrawLabel(rt, L"Extra tools (only run when you click)",
+            D2D1::RectF(x + 16, curY + 6, x + 320, curY + 24), th.palette.foreground, ds, 9.6f, 600);
+        if (!az.toolMessage.empty()) {
+            UiToolkit::DrawLabel(rt, az.IsToolRunning() ? (L"Working...  " + az.toolMessage) : az.toolMessage,
+                D2D1::RectF(x + 324, curY + 6, x + w - 16, curY + 24),
+                az.IsToolRunning() ? th.palette.accent : th.palette.secondaryText, ds, 8.4f, 500,
+                DWRITE_TEXT_ALIGNMENT_TRAILING);
+        }
+        float tbx = x + 16.0f;
+        auto toolBtn = [&](const wchar_t* label, float bw) {
+            const bool clicked = UiToolkit::DrawButton(rt, D2D1::RectF(tbx, curY + 28, tbx + bw, curY + 58),
+                label, th, st.config->typography, in, false, false, false, 8.2f);
+            tbx += bw + 8.0f;
+            return clicked;
+        };
+        if (toolBtn(L"Large Files (>100 MB)", 146.0f)) az.StartLargeFiles(st.hwnd, 100ULL * 1024ULL * 1024ULL);
+        if (toolBtn(L"Find Duplicates", 116.0f)) az.StartDuplicates(st.hwnd);
+        if (toolBtn(L"Temp Cleanup", 104.0f)) az.StartTempCleanup(st.hwnd);
+        if (az.IsToolRunning() && toolBtn(L"Cancel Tool", 88.0f)) az.CancelTool();
+        curY += toolsH + 12.0f;
+    }
+
+    // ---- TOOL RESULTS: LARGE FILES ----
+    if (az.activeTool == AnalyzerToolKind::LargeFiles && !az.largeFiles.empty()) {
+        const size_t cap = std::min<size_t>(az.largeFiles.size(), 40);
+        const float cardH = 40.0f + static_cast<float>(cap) * 30.0f + (az.largeFiles.size() > cap ? 22.0f : 0.0f);
+        UiToolkit::DrawCard(rt, D2D1::RectF(x, curY, x + w, curY + cardH), th);
+        UiToolkit::DrawLabel(rt, L"Large Files", D2D1::RectF(x + 16, curY + 8, x + 160, curY + 28),
+            th.palette.foreground, ds, 10.5f, 600);
+        UiToolkit::DrawLabel(rt, L"Path", D2D1::RectF(x + 200, curY + 8, x + w - 300, curY + 28),
+            th.palette.secondaryText, ds, 8.4f, 600);
+        UiToolkit::DrawLabel(rt, L"Size", D2D1::RectF(x + w - 296, curY + 8, x + w - 222, curY + 28),
+            th.palette.secondaryText, ds, 8.4f, 600, DWRITE_TEXT_ALIGNMENT_TRAILING);
+        float ry = curY + 34.0f;
+        for (size_t i = 0; i < cap; ++i) {
+            const auto& f = az.largeFiles[i];
+            D2D1_RECT_F row = D2D1::RectF(x + 6, ry, x + w - 6, ry + 28);
+            UiToolkit::DrawCard(rt, row, th, (i % 2) == 1);
+            UiToolkit::DrawLabel(rt, f.name, D2D1::RectF(x + 16, row.top, x + 196, row.bottom),
+                th.palette.foreground, ds, 8.8f, 600);
+            UiToolkit::DrawLabel(rt, f.path, D2D1::RectF(x + 200, row.top, x + w - 300, row.bottom),
+                th.palette.secondaryText, ds, 8.2f, 400);
+            UiToolkit::DrawLabel(rt, FormatBytes(f.size, 1), D2D1::RectF(x + w - 296, row.top, x + w - 222, row.bottom),
+                th.palette.foreground, ds, 8.8f, 600, DWRITE_TEXT_ALIGNMENT_TRAILING);
+            if (UiToolkit::DrawButton(rt, D2D1::RectF(x + w - 214, row.top + 3, x + w - 132, row.bottom - 3),
+                    L"Explorer", th, st.config->typography, in, false, false, false, 7.6f)) {
+                RevealInExplorer(f.path);
+            }
+            if (UiToolkit::DrawButton(rt, D2D1::RectF(x + w - 126, row.top + 3, x + w - 42, row.bottom - 3),
+                    L"Delete", th, st.config->typography, in, false, false, true, 7.6f)) {
+                const std::wstring target = f.path;
+                std::wstring err;
+                if (MoveToRecycleBin(target, err)) {
+                    if (az.root) RemoveNodeFromTree(*az.root, target);
+                    az.largeFiles.erase(az.largeFiles.begin() + static_cast<std::ptrdiff_t>(i));
+                    az.toolMessage = L"Moved to Recycle Bin: " + target;
+                    break;
+                }
+                az.toolMessage = err;
+            }
+            ry += 30.0f;
+        }
+        if (az.largeFiles.size() > cap) {
+            UiToolkit::DrawLabel(rt, L"Showing the largest " + std::to_wstring(cap) + L" files.",
+                D2D1::RectF(x + 16, ry + 2, x + w - 16, ry + 20), th.palette.secondaryText, ds, 8.4f, 400);
+        }
+        curY += cardH + 12.0f;
+    }
+
+    // ---- TOOL RESULTS: DUPLICATES ----
+    if (az.activeTool == AnalyzerToolKind::Duplicates && !az.duplicates.empty()) {
+        const size_t maxGroups = std::min<size_t>(az.duplicates.size(), 10);
+        float cardH = 40.0f;
+        for (size_t gi = 0; gi < maxGroups; ++gi) {
+            cardH += 26.0f + static_cast<float>(std::min<size_t>(az.duplicates[gi].paths.size(), 4)) * 28.0f;
+        }
+        UiToolkit::DrawCard(rt, D2D1::RectF(x, curY, x + w, curY + cardH), th);
+        UiToolkit::DrawLabel(rt, L"Duplicate Files (keep the first copy, delete the others)",
+            D2D1::RectF(x + 16, curY + 8, x + w - 16, curY + 28), th.palette.foreground, ds, 10.0f, 600);
+        float ry = curY + 34.0f;
+        bool mutated = false;
+        for (size_t gi = 0; gi < maxGroups && !mutated; ++gi) {
+            auto& g = az.duplicates[gi];
+            const uint64_t waste = g.size * (g.paths.size() > 0 ? g.paths.size() - 1 : 0);
+            UiToolkit::DrawLabel(rt, std::to_wstring(g.paths.size()) + L" copies of " + FormatBytes(g.size, 1) +
+                L" each  \u2022  " + FormatBytes(waste, 1) + L" can be freed",
+                D2D1::RectF(x + 16, ry, x + w - 16, ry + 24), th.palette.accent, ds, 8.8f, 600);
+            ry += 26.0f;
+            const size_t pcap = std::min<size_t>(g.paths.size(), 4);
+            for (size_t pi = 0; pi < pcap; ++pi) {
+                const std::wstring pathCopy = g.paths[pi];
+                D2D1_RECT_F row = D2D1::RectF(x + 12, ry, x + w - 6, ry + 26);
+                UiToolkit::DrawCard(rt, row, th, (pi % 2) == 1);
+                UiToolkit::DrawLabel(rt, pathCopy, D2D1::RectF(x + 22, row.top, x + w - 146, row.bottom),
+                    th.palette.secondaryText, ds, 8.3f, 400);
+                if (UiToolkit::DrawButton(rt, D2D1::RectF(x + w - 140, row.top + 2, x + w - 78, row.bottom - 2),
+                        L"Show", th, st.config->typography, in, false, false, false, 7.4f)) {
+                    RevealInExplorer(pathCopy);
+                }
+                const bool canDelete = pi > 0;
+                if (UiToolkit::DrawButton(rt, D2D1::RectF(x + w - 72, row.top + 2, x + w - 14, row.bottom - 2),
+                        canDelete ? L"Delete" : L"Keep", th, st.config->typography, in, false, !canDelete, canDelete, 7.4f)) {
+                    if (canDelete) {
+                        std::wstring err;
+                        if (MoveToRecycleBin(pathCopy, err)) {
+                            g.paths.erase(g.paths.begin() + static_cast<std::ptrdiff_t>(pi));
+                            if (g.paths.size() < 2) az.duplicates.erase(az.duplicates.begin() + static_cast<std::ptrdiff_t>(gi));
+                            az.toolMessage = L"Moved duplicate to Recycle Bin: " + pathCopy;
+                            mutated = true;
+                            break;
+                        }
+                        az.toolMessage = err;
+                    }
+                }
+                ry += 28.0f;
+            }
+        }
+        if (az.duplicates.size() > maxGroups) {
+            UiToolkit::DrawLabel(rt, L"Showing the first " + std::to_wstring(maxGroups) + L" duplicate groups.",
+                D2D1::RectF(x + 16, ry + 2, x + w - 16, ry + 20), th.palette.secondaryText, ds, 8.4f, 400);
+        }
+        curY += cardH + 12.0f;
+    }
+
+    // ---- TOOL RESULTS: TEMP CLEANUP ----
+    if (az.activeTool == AnalyzerToolKind::TempCleanup && !az.tempLeftovers.empty()) {
+        const size_t cap = std::min<size_t>(az.tempLeftovers.size(), 40);
+        const float cardH = 40.0f + static_cast<float>(cap) * 30.0f;
+        UiToolkit::DrawCard(rt, D2D1::RectF(x, curY, x + w, curY + cardH), th);
+        UiToolkit::DrawLabel(rt, L"Temp Cleanup (items older than 7 days)",
+            D2D1::RectF(x + 16, curY + 8, x + 320, curY + 28), th.palette.foreground, ds, 10.0f, 600);
+        UiToolkit::DrawLabel(rt, L"Delete moves each item to the Recycle Bin",
+            D2D1::RectF(x + 324, curY + 8, x + w - 16, curY + 28), th.palette.secondaryText, ds, 8.4f, 500, DWRITE_TEXT_ALIGNMENT_TRAILING);
+        float ry = curY + 34.0f;
+        for (size_t i = 0; i < cap; ++i) {
+            const auto& t = az.tempLeftovers[i];
+            D2D1_RECT_F row = D2D1::RectF(x + 6, ry, x + w - 6, ry + 28);
+            UiToolkit::DrawCard(rt, row, th, (i % 2) == 1);
+            UiToolkit::DrawLabel(rt, t.name, D2D1::RectF(x + 16, row.top, x + 220, row.bottom),
+                th.palette.foreground, ds, 8.8f, 600);
+            UiToolkit::DrawLabel(rt, t.path, D2D1::RectF(x + 224, row.top, x + w - 232, row.bottom),
+                th.palette.secondaryText, ds, 8.2f, 400);
+            UiToolkit::DrawLabel(rt, FormatBytes(t.size, 1), D2D1::RectF(x + w - 228, row.top, x + w - 140, row.bottom),
+                th.palette.foreground, ds, 8.8f, 600, DWRITE_TEXT_ALIGNMENT_TRAILING);
+            if (UiToolkit::DrawButton(rt, D2D1::RectF(x + w - 134, row.top + 3, x + w - 80, row.bottom - 3),
+                    L"Show", th, st.config->typography, in, false, false, false, 7.4f)) {
+                RevealInExplorer(t.path);
+            }
+            if (UiToolkit::DrawButton(rt, D2D1::RectF(x + w - 74, row.top + 3, x + w - 14, row.bottom - 3),
+                    L"Delete", th, st.config->typography, in, false, false, true, 7.4f)) {
+                const std::wstring target = t.path;
+                std::wstring err;
+                if (MoveToRecycleBin(target, err)) {
+                    az.tempLeftovers.erase(az.tempLeftovers.begin() + static_cast<std::ptrdiff_t>(i));
+                    az.toolMessage = L"Removed temp item: " + target;
+                    break;
+                }
+                az.toolMessage = err;
+            }
+            ry += 30.0f;
+        }
+        curY += cardH + 12.0f;
+    }
+
     // ---- LIVE PROGRESS CARD ----
     if (isScanning) {
         UiToolkit::DrawCard(rt, D2D1::RectF(x, curY, x + w, curY + 58.0f), th);
