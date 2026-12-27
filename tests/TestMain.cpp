@@ -1,3 +1,5 @@
+#include "../src/analyzer/AnalyzerState.h"
+#include "../src/analyzer/DiskScan.h"
 #include "../src/core/Json.h"
 #include "../src/core/RingBuffer.h"
 #include "../src/core/StartupManager.h"
@@ -30,6 +32,7 @@
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <thread>
 #include <unordered_set>
@@ -200,6 +203,61 @@ void RenderQaVisuals(const std::filesystem::path& outDir) {
     renderDashPage(DashboardPage::Themes, L"qa_dashboard_themes.png");
     renderDashPage(DashboardPage::Processes, L"qa_dashboard_processes.png");
     renderDashPage(DashboardPage::Power, L"qa_dashboard_power.png");
+
+    // 2b. Disk Analyzer page with a sample tree
+    {
+        Microsoft::WRL::ComPtr<IWICBitmap> bmp;
+        Microsoft::WRL::ComPtr<ID2D1RenderTarget> rt;
+        makeRt(940, 740, bmp, rt);
+        DashboardState st;
+        st.activePage = DashboardPage::Analyzer;
+        st.config = &cfg;
+        st.themeEngine = &te;
+        st.profileManager = &pm;
+        st.activeTheme = te.FindById("midnight").value_or(GetBuiltinThemes().front());
+        st.snapshot = snapMut;
+        UiInputState in;
+
+        auto root = std::make_unique<ScanNode>();
+        root->name = L"Demo";
+        root->path = L"C:\\Users\\Demo";
+        root->isDir = true;
+        root->size = 6ULL * 1024 * 1024 * 1024;
+        root->fileCount = 12480;
+        root->dirCount = 3;
+        auto addDir = [&](const wchar_t* name, uint64_t size, uint64_t files) {
+            auto c = std::make_unique<ScanNode>();
+            c->name = name;
+            c->path = root->path + L"\\" + name;
+            c->isDir = true;
+            c->size = size;
+            c->fileCount = files;
+            root->children.push_back(std::move(c));
+        };
+        addDir(L"Videos", 3ULL * 1024 * 1024 * 1024, 210);
+        addDir(L"Downloads", 2ULL * 1024 * 1024 * 1024, 900);
+        addDir(L"Photos", 1ULL * 1024 * 1024 * 1024, 3600);
+        auto sub = std::make_unique<ScanNode>();
+        sub->name = L"clip.mp4";
+        sub->path = root->children[0]->path + L"\\clip.mp4";
+        sub->size = 2ULL * 1024 * 1024 * 1024;
+        root->children[0]->children.push_back(std::move(sub));
+        root->children[0]->fileCount = 210;
+
+        st.analyzer.root = std::move(root);
+        st.analyzer.rootPath = st.analyzer.root->path;
+        st.analyzer.expanded.insert(st.analyzer.root->path);
+        st.analyzer.expanded.insert(st.analyzer.root->children[0]->path);
+        st.analyzer.selectedPath = st.analyzer.root->children[0]->children[0]->path;
+        st.analyzer.driveTotalBytes = 512ULL * 1024 * 1024 * 1024;
+        st.analyzer.driveFreeBytes = 320ULL * 1024 * 1024 * 1024;
+
+        rt->BeginDraw();
+        rt->Clear(ToD2D(st.activeTheme.palette.background));
+        DashboardPages::RenderActivePage(rt.Get(), D2D1::RectF(0, 0, 940, 740), 0.0f, st, in);
+        rt->EndDraw();
+        SaveWicBitmapPng(wic, bmp.Get(), outDir / L"qa_dashboard_analyzer.png");
+    }
     CoUninitialize();
 }
 } // namespace
@@ -833,6 +891,59 @@ int main(int argc, char** argv) {
               !UpdateChecker::IsNewerVersion("v1.0.0", "1.0.0") &&
               !UpdateChecker::IsNewerVersion("v0.9.9", "1.0.0"),
               "UpdateChecker::IsNewerVersion compares semantic GitHub release tags accurately");
+    }
+
+    // Disk Analyzer scanner, tree operations and background state
+    {
+        namespace fs = std::filesystem;
+        const fs::path root = fs::temp_directory_path() / L"byteon_analyzer_test";
+        std::error_code ec;
+        fs::remove_all(root, ec);
+        fs::create_directories(root / L"big");
+        fs::create_directories(root / L"small" / L"nested");
+        auto writeFile = [](const fs::path& p, size_t bytes) {
+            std::ofstream f(p, std::ios::binary);
+            std::string data(bytes, 'x');
+            f.write(data.data(), static_cast<std::streamsize>(data.size()));
+        };
+        writeFile(root / L"big" / L"a.bin", 5000);
+        writeFile(root / L"small" / L"nested" / L"b.txt", 100);
+        writeFile(root / L"root.txt", 300);
+        const std::wstring rootStr = root.wstring();
+
+        ScanProgress sp;
+        auto tree = ScanDirectory(rootStr, sp);
+        Check(tree && tree->size == 5400 && tree->fileCount == 3 && tree->dirCount == 3,
+              "DiskScan tallies folder bytes, files and folders");
+        if (tree) {
+            SortTreeBySize(*tree);
+            Check(tree->children.size() == 3 && tree->children[0]->name == L"big" &&
+                  tree->children[1]->name == L"root.txt" && tree->children[2]->name == L"small",
+                  "DiskScan sorts tree by size, largest first");
+            const ScanNode* nested = FindNode(*tree, (root / L"small" / L"nested").wstring());
+            Check(nested && nested->size == 100 && nested->fileCount == 1,
+                  "DiskScan finds nested folders by path");
+            Check(!RemoveNodeFromTree(*tree, rootStr),
+                  "DiskScan never removes the scan root");
+            const bool removed = RemoveNodeFromTree(*tree, (root / L"big").wstring());
+            Check(removed && tree->size == 400 && tree->fileCount == 2 && tree->dirCount == 2,
+                  "DiskScan removes a folder from the tree and updates parent totals");
+        }
+
+        AnalyzerState az;
+        az.StartScan(nullptr, rootStr);
+        for (int i = 0; i < 300 && az.IsScanning(); ++i) {
+            az.PollResult();
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        az.PollResult();
+        Check(!az.IsScanning() && az.HasResults() && az.root && az.root->size == 5400 &&
+              az.root->fileCount == 3 && az.expanded.size() == 1,
+              "AnalyzerState collects background scan results");
+        az.ClearResults();
+        Check(!az.HasResults() && !az.IsScanning(),
+              "AnalyzerState clears results and frees the tree");
+        fs::remove_all(root, ec);
     }
 
     std::cout << "=== Result: " << g_passed << " passed, " << g_failed << " failed ===\n";

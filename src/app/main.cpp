@@ -39,6 +39,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
             else if (p == L"themes") pageOverride = 11;
             else if (p == L"settings") pageOverride = 12;
             else if (p == L"about") pageOverride = 13;
+            else if (p == L"analyzer" || p == L"treesize") pageOverride = 14;
         }
     }
     if (argv) LocalFree(argv);

@@ -29,6 +29,7 @@ public:
     static float RenderThemes(ID2D1RenderTarget* rt, float x, float y, float w, DashboardState& st, UiInputState& in);
     static float RenderSettings(ID2D1RenderTarget* rt, float x, float y, float w, DashboardState& st, UiInputState& in);
     static float RenderAbout(ID2D1RenderTarget* rt, float x, float y, float w, DashboardState& st, UiInputState& in);
+    static float RenderAnalyzer(ID2D1RenderTarget* rt, float x, float y, float w, DashboardState& st, UiInputState& in);
 };
 
 } // namespace byteon

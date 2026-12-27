@@ -255,6 +255,7 @@ void VectorIcons::DrawNavIcon(ID2D1RenderTarget* rt, NavIconKind kind, const D2D
     case NavIconKind::Storage: DrawMetricIcon(rt, MetricKind::Storage, rect, color); return;
     case NavIconKind::Battery: DrawMetricIcon(rt, MetricKind::Battery, rect, color, 0.75f, false); return;
     case NavIconKind::Power: DrawMetricIcon(rt, MetricKind::Power, rect, color); return;
+    case NavIconKind::Analyzer: break;
     default: break;
     }
 
@@ -320,6 +321,15 @@ void VectorIcons::DrawNavIcon(ID2D1RenderTarget* rt, NavIconKind kind, const D2D
             rt->DrawLine(p(8.0f + dx * 0.78f, 8.0f + dy * 0.78f), p(8.0f + dx, 8.0f + dy), br.Get(), stroke);
             rt->DrawLine(p(8.0f - dx * 0.78f, 8.0f - dy * 0.78f), p(8.0f - dx, 8.0f - dy), br.Get(), stroke);
         }
+        break;
+    }
+    case NavIconKind::Analyzer: {
+        // Folder tree: root bar with two indented child bars
+        rt->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(ox + 1.6f * u, oy + 2.4f * u, ox + 9.0f * u, oy + 5.2f * u), 0.8f * u, 0.8f * u), br.Get());
+        rt->DrawLine(p(4.0f, 5.4f), p(4.0f, 12.0f), br.Get(), stroke);
+        rt->DrawLine(p(4.0f, 8.0f), p(6.4f, 8.0f), br.Get(), stroke);
+        rt->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(ox + 6.4f * u, oy + 6.8f * u, ox + 14.4f * u, oy + 9.4f * u), 0.8f * u, 0.8f * u), br.Get());
+        rt->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(ox + 6.4f * u, oy + 10.8f * u, ox + 11.2f * u, oy + 13.4f * u), 0.8f * u, 0.8f * u), br.Get());
         break;
     }
     case NavIconKind::About:

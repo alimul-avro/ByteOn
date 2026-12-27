@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../analyzer/AnalyzerState.h"
 #include "../config/ConfigModel.h"
 #include "../config/ProfileManager.h"
 #include "../monitoring/ProcessMonitor.h"
@@ -31,6 +32,7 @@ enum class DashboardPage : uint8_t {
     Themes,
     Settings,
     About,
+    Analyzer,
     Count
 };
 
@@ -82,6 +84,7 @@ struct DashboardState {
     ThemeEngine* themeEngine = nullptr;
     ProfileManager* profileManager = nullptr;
     ThemeDefinition activeTheme;
+    AnalyzerState analyzer;
     std::shared_ptr<const SystemSnapshot> snapshot;
 
     std::function<void()> onConfigChanged;

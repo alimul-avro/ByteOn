@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(ByteOn VERSION 1.0.2 LANGUAGES CXX RC)
+project(ByteOn VERSION 1.1.0 LANGUAGES CXX RC)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -24,6 +24,8 @@ set(BYTEON_CORE_SOURCES
     src/core/SingleInstance.cpp
     src/core/StartupManager.cpp
     src/core/UpdateChecker.cpp
+    src/analyzer/DiskScan.cpp
+    src/analyzer/AnalyzerState.cpp
     src/monitoring/MonitoringEngine.cpp
     src/monitoring/CpuMonitor.cpp
     src/monitoring/MemoryMonitor.cpp
@@ -57,6 +59,7 @@ set(BYTEON_CORE_SOURCES
     src/dashboard/DashboardPagesHardware.cpp
     src/dashboard/DashboardPagesCustom.cpp
     src/dashboard/DashboardPagesTaskPower.cpp
+    src/dashboard/DashboardPagesAnalyzer.cpp
     src/dashboard/DashboardWindow.cpp
     src/floating/FloatingMonitorWindow.cpp
     src/tray/TrayIconManager.cpp
@@ -86,6 +89,11 @@ target_link_libraries(byteon_core PUBLIC
     windowscodecs
     winhttp
 )
+
+if(MINGW)
+    add_compile_definitions(_WIN32_WINNT=0x0A00 WINVER=0x0A00)
+    target_link_libraries(byteon_core PUBLIC dwrite gdi32 user32 advapi32 version)
+endif()
 
 add_executable(ByteOn WIN32
     src/app/main.cpp
@@ -139,4 +147,13 @@ if(BYTEON_BUILD_SETUP)
     set_target_properties(ByteOnSetup PROPERTIES
         OUTPUT_NAME "ByteOnSetup"
     )
+endif()
+
+if(MINGW)
+    set_target_properties(ByteOn PROPERTIES LINK_FLAGS "-municode")
+    set_target_properties(ByteOnUninstall PROPERTIES LINK_FLAGS "-municode")
+    set_target_properties(ByteOnPacker PROPERTIES LINK_FLAGS "-municode")
+    if(BYTEON_BUILD_SETUP)
+        set_target_properties(ByteOnSetup PROPERTIES LINK_FLAGS "-municode")
+    endif()
 endif()

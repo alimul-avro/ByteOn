@@ -6,6 +6,7 @@
 #include <commdlg.h>
 #include <wrl/client.h>
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 
 namespace byteon {

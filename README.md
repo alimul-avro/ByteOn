@@ -24,7 +24,7 @@
 </p>
 
 <p align="center">
-  <sub>v1.0.2 &nbsp;·&nbsp; Windows 10 / 11 x64 &nbsp;·&nbsp; 102 automated checks &nbsp;·&nbsp; Per-user installer, no admin required &nbsp;·&nbsp; Zero kernel drivers, zero .NET</sub>
+  <sub>v1.1.0 &nbsp;·&nbsp; Windows 10 / 11 x64 &nbsp;·&nbsp; 110 automated checks &nbsp;·&nbsp; Per-user installer, no admin required &nbsp;·&nbsp; Zero kernel drivers, zero .NET</sub>
 </p>
 
 ---
@@ -36,6 +36,8 @@
 | ![ByteOn system overview](docs/screenshots/qa_dashboard_overview.png) | ![ByteOn grouped Task Manager with search and app icons](docs/screenshots/qa_dashboard_processes.png) |
 | **Power & telemetry** | **Themes** |
 | ![ByteOn power consumption view](docs/screenshots/qa_dashboard_power.png) | ![ByteOn themes page](docs/screenshots/qa_dashboard_themes.png) |
+| **Disk Analyzer** | **Taskbar monitor** |
+| ![ByteOn Disk Analyzer tree view](docs/screenshots/qa_dashboard_analyzer.png) | ![ByteOn taskbar monitor](docs/screenshots/qa_dashboard_taskbar.png) |
 
 <p align="center">
   <img src="docs/screenshots/qa_taskbar_themes.png" width="820" alt="ByteOn taskbar monitor styles across themes">
@@ -51,12 +53,12 @@
 
 Get the newest build from **[GitHub Releases](https://github.com/alimul-avro/ByteOn/releases/latest)**. Every release ships an installer, a portable zip and `SHA256SUMS.txt`.
 
-### Installer (recommended) — `ByteOn-1.0.2-win64-setup.exe`
+### Installer (recommended) — `ByteOn-1.1.0-win64-setup.exe`
 
 - Clean per-user Win32 installer: no administrator elevation required.
 - Creates a Start Menu shortcut, offers optional **Start with Windows**, preserves your configuration on upgrade and includes `ByteOnUninstall.exe`.
 
-### Portable — `ByteOn-1.0.2-win64-portable.zip`
+### Portable — `ByteOn-1.1.0-win64-portable.zip`
 
 - Extract anywhere and run `ByteOn.exe`. The zip includes `portable.flag`, so config, profiles, themes and logs stay inside `./data/`.
 
@@ -65,13 +67,13 @@ Get the newest build from **[GitHub Releases](https://github.com/alimul-avro/Byt
 `SHA256SUMS.txt` lists the SHA-256 hashes of both files.
 
 ```powershell
-Get-FileHash .\ByteOn-1.0.2-win64-setup.exe -Algorithm SHA256
-Get-FileHash .\ByteOn-1.0.2-win64-portable.zip -Algorithm SHA256
+Get-FileHash .\ByteOn-1.1.0-win64-setup.exe -Algorithm SHA256
+Get-FileHash .\ByteOn-1.1.0-win64-portable.zip -Algorithm SHA256
 ```
 
 Compare each output with the matching line in `SHA256SUMS.txt`.
 
-> **Already on v1.0.1?** That release's files were named and stamped `1.0.0` because the version was hardcoded in the build. Use **v1.0.2 or later** for version-correct files and update checks. The built-in GitHub Releases self-updater was introduced in v1.0.1.
+> **Already on v1.0.1?** That release's files were named and stamped `1.0.0` because the version was hardcoded in the build. Use **v1.1.0 or later** for version-correct files and update checks. The built-in GitHub Releases self-updater was introduced in v1.0.1.
 
 **Requirements:** Windows 10 or Windows 11 (x64). No runtime dependencies — native Win32 + Direct2D, zero .NET and zero kernel drivers.
 
@@ -92,6 +94,10 @@ ByteOn modernizes [TrafficMonitor](https://github.com/zhongyang219/TrafficMonito
   - Groups multi-process apps (for example `chrome (35)`) under their root parent with summed CPU %, RAM, disk I/O, threads and live TCP/UDP socket counts. Expand workers, change **Priority**, **Pause / Resume**, or **End All**.
   - Sub-tabs for `HKCU\Run` / `StartupApproved` startup entries and Windows services (`SCManager`).
   - Instant search (`Ctrl+F`) by name, executable, path or PID, with cached real 16×16 shell icons and protected kernel/self-PID guards.
+- **Disk Analyzer (TreeSize-style storage tree).**
+  - Scan any folder or fixed drive into an expandable tree sorted largest first. Each row shows its size, share of the parent folder, item count and a usage bar.
+  - The summary card shows folder size and **storage consumed** on the drive (used / total / free). Use **Explorer** to select an item in File Explorer and **Delete** to move it to the Recycle Bin.
+  - Light by design: the scan runs on one background thread only while you ask for it, stops with **Cancel Scan**, and **Clear Results** drops the tree from memory.
 - **Power telemetry and benchmark recorder.**
   - Intel/AMD RAPL rails via PDH `\Energy Meter(*)\Power`, NVIDIA NVML/NVAPI telemetry, Intel iGPU `PP1` fallback, ACPI power meter, battery discharge and cumulative `Wh` energy.
   - One-click **`Record Benchmark (CSV)`** captures hardware snapshots (CPU, CPU temp, RAM, GPU, network Mbps, total watts, battery %) and exports CSV or JSON.
@@ -104,7 +110,7 @@ ByteOn modernizes [TrafficMonitor](https://github.com/zhongyang219/TrafficMonito
   - Real laptop battery health (`Full Charge / Design × 100`), wear, cycle count, discharge rate, time on battery and event-driven charging history (`battery_history.json`).
 - **Performance-minded.** Bounded `IDWriteTextLayout` and measurement caches, zero-allocation ring-buffer snapshots, dirty-signature frame skipping (skips `BeginDraw` / `UpdateLayeredWindow` when pixels are unchanged), event-driven fullscreen detection, `ERROR_ACCESS_DENIED` PID caching and **Eco / Low-End Mode**.
 - **Collapsible 14-page dashboard.** Starts on **Processes** with a collapsible sidebar (`«`/`»` rail with hover labels): Processes, Overview, Power, CPU, Memory, GPU, Network, Storage, Battery, Taskbar, Floating Monitor, Themes, Settings and About — plus an always-on-top floating monitor, adaptive tray icon, **Start with Windows** and **Start Minimized** (`--minimized`).
-- **Stays current.** v1.0.1 added the automatic GitHub Releases self-updater; v1.0.2 aligns the version across the app UI, diagnostics, update check, installer metadata and packaging scripts, and the release workflow now reads the version from `CMakeLists.txt` and checks it against the pushed tag.
+- **Stays current.** v1.0.1 added the automatic GitHub Releases self-updater; v1.0.2 aligned the version everywhere; v1.1.0 adds the Disk Analyzer storage tree and expands the test suite to 110 checks.
 
 ---
 
@@ -128,8 +134,8 @@ powershell -ExecutionPolicy Bypass -File scripts\package_release.ps1
 | Document | Purpose |
 | --- | --- |
 | [Build Instructions](docs/BUILD_INSTRUCTIONS.md) | Toolchain, build and packaging steps |
-| [GitHub Releases](https://github.com/alimul-avro/ByteOn/releases) | Current release notes (v1.0.1, v1.0.2 and newer) and downloads |
-| [v1.0.0 Release Notes](docs/RELEASE_NOTES.md) | Archived in-repo notes for the first release |
+| [GitHub Releases](https://github.com/alimul-avro/ByteOn/releases) | Current release notes (v1.1.0 and newer) and downloads |
+| [v1.1.0 Release Notes](docs/RELEASE_NOTES.md) | In-repo notes for the Disk Analyzer release |
 | [Changelog](CHANGELOG.md) | Complete change history |
 | [TrafficMonitor Audit Report](docs/AUDIT_REPORT.md) | Feature comparison with TrafficMonitor |
 | [Security & Performance Audit](docs/SECURITY_AND_PERFORMANCE_AUDIT.md) | Security and performance review |

@@ -92,6 +92,7 @@ float DashboardPages::RenderActivePage(
     case DashboardPage::Themes:   bottomY = RenderThemes(rt, x, y, w, state, input); break;
     case DashboardPage::Settings: bottomY = RenderSettings(rt, x, y, w, state, input); break;
     case DashboardPage::About:    bottomY = RenderAbout(rt, x, y, w, state, input); break;
+    case DashboardPage::Analyzer: bottomY = RenderAnalyzer(rt, x, y, w, state, input); break;
     default: break;
     }
     return std::max(0.0f, (bottomY - y) + pad * 2.0f);

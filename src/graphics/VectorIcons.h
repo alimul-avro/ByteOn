@@ -20,7 +20,8 @@ enum class NavIconKind : uint8_t {
     Floating,
     Themes,
     Settings,
-    About
+    About,
+    Analyzer
 };
 
 class VectorIcons {

@@ -1,11 +1,32 @@
-# ByteOn – System Monitor v1.0.0 Release Notes
+# ByteOn – System Monitor v1.1.0 Release Notes
 
-**Tagline:** *Every Byte. Every Detail.*  
+**Tagline:** *Every Byte. Every Detail.*
 **Target Platform:** Windows 10 & Windows 11 (x64)
 
 ---
 
-## What's New in v1.0.0
+## What's New in v1.1.0
+
+### Disk Analyzer (TreeSize-style storage analyzer)
+- **Tree view:** Scan a folder or a fixed drive from the new **Disk Analyzer** page. Rows are sorted largest first and expand with the arrow or a click on the folder name.
+- **Storage consumed view:** Each row shows the size, the percent of its parent folder and a usage bar. The summary card shows total folder size, file and folder counts, and the drive's used, total and free space with a used-space bar.
+- **Explorer and Delete:** The **Explorer** button opens File Explorer with the item selected. **Delete** asks for confirmation and moves the item to the Recycle Bin, then updates the tree totals.
+- **Light by design:** No scan runs in the background. A scan starts only when you click **Analyze Folder**, a drive quick pick or **Rescan**. It runs on one background thread, can be stopped with **Cancel Scan**, and **Clear Results** frees the tree from memory.
+- **Safe scanning:** Junction points and symbolic links are listed but not followed, so scans do not loop. Protected folders that cannot be read are skipped without errors.
+- Large folders show the first 800 rows to keep the UI fast. Collapse branches or scan a smaller folder to see more.
+
+### Packaging and tests
+- Automated test suite now has **110 checks**, including the disk scanner, tree sorting, node removal and background scan state.
+- Optional MinGW-w64 builds are supported by CMake in addition to MSVC.
+
+### Fixes
+- Release workflow version check: the tag must match the version in `CMakeLists.txt` (now `1.1.0`).
+
+---
+
+## Highlights from v1.0.0
+
+
 
 ### Brand & Visual Identity
 - Original geometric **ByteOn** `B` mark + telemetry pulse design across app icon, light/dark adaptive tray icons, taskbar icon, installer icon, and Dashboard header.

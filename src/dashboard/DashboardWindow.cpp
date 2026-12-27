@@ -29,6 +29,7 @@ constexpr NavItemDef kNavItems[] = {
     {DashboardPage::Gpu,       NavIconKind::Gpu,       L"GPU"},
     {DashboardPage::Network,   NavIconKind::Network,   L"Network"},
     {DashboardPage::Storage,   NavIconKind::Storage,   L"Storage"},
+    {DashboardPage::Analyzer,  NavIconKind::Analyzer,  L"Disk Analyzer"},
     {DashboardPage::Battery,   NavIconKind::Battery,   L"Battery"},
     {DashboardPage::Taskbar,   NavIconKind::Taskbar,   L"Taskbar"},
     {DashboardPage::Floating,  NavIconKind::Floating,  L"Floating Monitor"},
@@ -85,6 +86,7 @@ bool DashboardWindow::Create(HINSTANCE hInst) {
 }
 
 void DashboardWindow::Destroy() {
+    state_.analyzer.ClearResults();
     ProcessIconCache::Instance().Clear();
     rt_.Reset();
     if (hwnd_) {
@@ -391,6 +393,12 @@ LRESULT DashboardWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
     case WM_SIZE:
         Invalidate();
         return 0;
+
+    case WM_BYTEON_ANALYZER: {
+        state_.analyzer.PollResult();
+        Invalidate();
+        return 0;
+    }
 
     case WM_DPICHANGED: {
         RECT* suggested = reinterpret_cast<RECT*>(lParam);

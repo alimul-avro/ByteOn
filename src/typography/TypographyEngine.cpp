@@ -2,6 +2,7 @@
 #include "../graphics/D2DContext.h"
 
 #include <algorithm>
+#include <cmath>
 #include <unordered_set>
 
 namespace byteon {

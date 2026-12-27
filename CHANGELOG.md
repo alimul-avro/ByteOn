@@ -2,6 +2,17 @@
 
 All notable changes to **ByteOn – System Monitor** are documented in this file.
 
+## [1.1.0] - 2026-12-27
+
+### Added
+- **Disk Analyzer (TreeSize-style storage analyzer):** New Dashboard page with an expandable size-sorted tree view, per-row size, percent of parent, item count and usage bar, plus a storage-consumed summary card for the scanned drive.
+- **Row actions:** **Explorer** selects the item in File Explorer; **Delete** asks for confirmation, moves the item to the Recycle Bin and updates the tree totals.
+- **Background scan control:** Scans start only on user request, run on a single background thread with live progress, support **Cancel Scan**, and **Clear Results** frees the tree from memory.
+
+### Changed
+- Version bumped to 1.1.0. Automated test suite extended to 110 checks.
+- CMake now supports MinGW-w64 builds in addition to MSVC.
+
 ## [1.0.0] - 2026-12-10
 
 ### Added
