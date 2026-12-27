@@ -891,6 +891,34 @@ int main(int argc, char** argv) {
               !UpdateChecker::IsNewerVersion("v1.0.0", "1.0.0") &&
               !UpdateChecker::IsNewerVersion("v0.9.9", "1.0.0"),
               "UpdateChecker::IsNewerVersion compares semantic GitHub release tags accurately");
+
+        Check(UpdateChecker::InstallerFileName("v1.2.0", L"ByteOn-1.2.0-win64-setup.exe") == L"ByteOn-1.2.0-win64-setup.exe" &&
+              UpdateChecker::InstallerFileName("v1.2.0", L"..\\..\\evil.exe") == L"evil.exe" &&
+              UpdateChecker::InstallerFileName("v1.2.0", L"") == L"ByteOn-v1.2.0-setup.exe" &&
+              UpdateChecker::InstallerFileName("v1.2.0", L"ByteOn.1.2.0") == L"ByteOn.1.2.0.exe",
+              "UpdateChecker builds safe installer file names for background downloads");
+
+        const auto tmpInstaller = std::filesystem::temp_directory_path() / L"byteon_update_ready_test.exe";
+        {
+            std::ofstream f(tmpInstaller, std::ios::binary);
+            const char bytes[2] = {'M', 'Z'};
+            f.write(bytes, 2);
+        }
+        const bool readyOk = UpdateChecker::IsInstallerReady(tmpInstaller.wstring(), 2) &&
+            UpdateChecker::IsInstallerReady(tmpInstaller.wstring()) &&
+            !UpdateChecker::IsInstallerReady(tmpInstaller.wstring(), 3) &&
+            !UpdateChecker::IsInstallerReady((std::filesystem::temp_directory_path() / L"missing_byteon_update.exe").wstring());
+        std::error_code instEc;
+        std::filesystem::remove(tmpInstaller, instEc);
+        Check(readyOk, "UpdateChecker detects a complete installer that is ready to install");
+
+        std::atomic<bool> cancelFlag{true};
+        std::wstring cancelErr;
+        const auto cancelPath = (std::filesystem::temp_directory_path() / L"byteon_update_cancel_test.exe").wstring();
+        const bool cancelOk = !UpdateChecker::DownloadAssetToFile(L"https://example.com/setup.exe", cancelPath, cancelFlag, nullptr, cancelErr);
+        std::error_code cancelEc;
+        std::filesystem::remove(cancelPath, cancelEc);
+        Check(cancelOk && !cancelErr.empty(), "UpdateChecker stops a background download when cancelled");
     }
 
     // Disk Analyzer scanner, tree operations and background state

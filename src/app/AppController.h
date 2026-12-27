@@ -12,6 +12,7 @@
 #include "../monitoring/TelemetryRecorder.h"
 #include "../core/UpdateChecker.h"
 #include <atomic>
+#include <cstdint>
 #include <mutex>
 #include <thread>
 
@@ -45,8 +46,11 @@ private:
     void RestoreDefaultSettings();
     void ToggleBenchmarkRecording();
     void SyncHotkeys();
+    enum class UpdatePhase { Idle, Checking, Downloading, Ready, UpToDate, Error };
     void StartUpdateCheck(bool userInitiated);
     void HandleUpdateCheckResult();
+    void PromptInstallReadyUpdate();
+    void InstallReadyUpdate();
     void ApplyProfile(const std::string& profileId, bool commitImmediately = true);
     void ApplyPreset(const std::string& presetId, bool commitImmediately = true);
     void ResetDefaults();
@@ -85,12 +89,18 @@ private:
     std::wstring pendingAlertBody_;
 
     std::mutex updateMutex_;
-    ReleaseUpdateInfo pendingUpdateInfo_;
-    bool pendingUpdateUserInitiated_ = false;
+    UpdatePhase updatePhase_ = UpdatePhase::Idle;
+    std::wstring updateVersion_;
+    std::wstring updateInstallerPath_;
+    std::wstring updateError_;
+    uint64_t updateDownloaded_ = 0;
+    uint64_t updateTotal_ = 0;
+    bool updateUserInitiated_ = false;
     std::atomic<bool> updateCheckRunning_{false};
+    std::atomic<bool> updateCancel_{false};
     std::thread updateThread_;
 
-    bool shuttingDown_ = false;
+    std::atomic<bool> shuttingDown_{false};
     static constexpr UINT WM_BYTEON_SNAPSHOT = WM_APP + 10;
 };
 

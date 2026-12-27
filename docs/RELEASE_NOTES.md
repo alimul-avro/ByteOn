@@ -1,7 +1,20 @@
-# ByteOn – System Monitor v1.1.0 Release Notes
+# ByteOn – System Monitor v1.2.0 Release Notes
 
 **Tagline:** *Every Byte. Every Detail.*
 **Target Platform:** Windows 10 & Windows 11 (x64)
+
+---
+
+## What's New in v1.2.0
+
+### Background auto-update
+- **Automatic check and download:** On startup (if enabled), or when you click **Check for Updates** in Settings or About, ByteOn checks GitHub Releases. If a new version exists, it downloads the installer in the background. The status bar shows the download percent.
+- **Install ready:** When the download finishes, the installer is ready in `%LOCALAPPDATA%\ByteOn\updates`. ByteOn sends a tray notification and asks: **Install now?** Choose Yes to close ByteOn, install and start the new version. Choose No to install later from **Check for Updates**.
+- **No GitHub links:** The updater never opens a browser page. It downloads the release installer directly.
+- **Safe and light:** The download runs on one background thread and does not block the UI. A partial file is removed if the download fails or ByteOn exits. A complete cached installer is reused after a restart.
+
+### Packaging and tests
+- Automated test suite now has **113 checks**, including installer file naming, ready-installer detection and download cancel.
 
 ---
 

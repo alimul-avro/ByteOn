@@ -2,6 +2,17 @@
 
 All notable changes to **ByteOn – System Monitor** are documented in this file.
 
+## [1.2.0] - 2026-12-27
+
+### Added
+- **Background auto-updater:** When a new release is found (on startup or from **Check for Updates**), ByteOn downloads the installer in the background and shows progress in the status bar. When the file is ready, ByteOn sends a tray notification and asks if you want to install now.
+- **Install ready:** The downloaded installer stays in `%LOCALAPPDATA%\ByteOn\updates`. If you choose Later, click **Check for Updates** again to install it. No GitHub page is opened.
+- **Safe downloads:** Files are written to a `.part` file and verified against the release size before use. A download stops cleanly when ByteOn exits.
+
+### Changed
+- The update prompt no longer blocks the UI while downloading. Update check, download and cancel run on one background thread.
+- Settings label changed to **Automatic Updates**. Automated test suite extended to 113 checks.
+
 ## [1.1.0] - 2026-12-27
 
 ### Added

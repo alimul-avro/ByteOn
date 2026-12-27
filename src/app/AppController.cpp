@@ -9,6 +9,7 @@
 #include <commdlg.h>
 #include <shellapi.h>
 #include <algorithm>
+#include <chrono>
 #include <ctime>
 #include <iomanip>
 #include <sstream>
@@ -224,6 +225,7 @@ int AppController::RunMessageLoop() {
 void AppController::Shutdown() {
     if (shuttingDown_) return;
     shuttingDown_ = true;
+    updateCancel_.store(true);
 
     if (updateThread_.joinable()) {
         updateThread_.join();
@@ -733,78 +735,264 @@ LRESULT AppController::HandleHostMessage(UINT msg, WPARAM wParam, LPARAM lParam)
 }
 
 void AppController::StartUpdateCheck(bool userInitiated) {
-    if (updateCheckRunning_.exchange(true)) return;
+    bool alreadyReady = false;
+    {
+        std::lock_guard<std::mutex> lk(updateMutex_);
+        alreadyReady = (updatePhase_ == UpdatePhase::Ready && !updateInstallerPath_.empty());
+    }
+    if (alreadyReady) {
+        if (userInitiated) PromptInstallReadyUpdate();
+        return;
+    }
+    if (updateCheckRunning_.exchange(true)) {
+        if (userInitiated) {
+            dashboardWnd_.State().statusBanner = L"An update check is already running.";
+            dashboardWnd_.RefreshState();
+        }
+        return;
+    }
     if (updateThread_.joinable()) updateThread_.join();
+    updateCancel_.store(false);
+    {
+        std::lock_guard<std::mutex> lk(updateMutex_);
+        updatePhase_ = UpdatePhase::Checking;
+        updateVersion_.clear();
+        updateInstallerPath_.clear();
+        updateError_.clear();
+        updateDownloaded_ = 0;
+        updateTotal_ = 0;
+        updateUserInitiated_ = userInitiated;
+    }
     if (userInitiated) {
-        dashboardWnd_.State().statusBanner = L"Checking GitHub Releases for updates...";
+        dashboardWnd_.State().statusBanner = L"Checking for updates...";
         dashboardWnd_.RefreshState();
     }
     updateThread_ = std::thread([this, userInitiated]() {
         if (!userInitiated) {
-            for (int i = 0; i < 30 && !shuttingDown_; ++i) {
+            for (int i = 0; i < 30 && !shuttingDown_ && !updateCancel_.load(); ++i) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(100));
             }
         }
-        if (shuttingDown_) {
+        if (shuttingDown_ || updateCancel_.load()) {
             updateCheckRunning_.store(false);
             return;
         }
         ReleaseUpdateInfo res = UpdateChecker::CheckLatestGitHubRelease("alimul-avro", "ByteOn", BYTEON_VERSION_UTF8);
+        if (shuttingDown_ || updateCancel_.load()) {
+            updateCheckRunning_.store(false);
+            return;
+        }
+
+        auto postResult = [this]() {
+            if (!shuttingDown_ && hostHwnd_ && IsWindow(hostHwnd_)) {
+                PostMessageW(hostHwnd_, WM_BYTEON_UPDATE_RESULT, 0, 0);
+            }
+        };
+
+        if (!res.success) {
+            {
+                std::lock_guard<std::mutex> lk(updateMutex_);
+                updatePhase_ = UpdatePhase::Error;
+                updateError_ = res.error.empty() ? L"Update check failed." : res.error;
+            }
+            updateCheckRunning_.store(false);
+            postResult();
+            return;
+        }
+        if (!res.available) {
+            {
+                std::lock_guard<std::mutex> lk(updateMutex_);
+                updatePhase_ = UpdatePhase::UpToDate;
+            }
+            updateCheckRunning_.store(false);
+            postResult();
+            return;
+        }
+
+        const std::wstring tagW = Utf8ToWide(res.latestTag);
+        const std::wstring fileName = UpdateChecker::InstallerFileName(res.latestTag, res.assetName);
+        const std::wstring localPath = (UpdateChecker::UpdateDownloadDir() / fileName).wstring();
+        const bool installerCached = UpdateChecker::IsInstallerReady(localPath, res.assetSize);
+
+        if (!installerCached) {
+            if (res.assetUrl.empty()) {
+                {
+                    std::lock_guard<std::mutex> lk(updateMutex_);
+                    updatePhase_ = UpdatePhase::Error;
+                    updateError_ = L"No installer is attached to the latest release.";
+                }
+                updateCheckRunning_.store(false);
+                postResult();
+                return;
+            }
+            {
+                std::lock_guard<std::mutex> lk(updateMutex_);
+                updatePhase_ = UpdatePhase::Downloading;
+                updateVersion_ = tagW;
+                updateInstallerPath_ = localPath;
+                updateDownloaded_ = 0;
+                updateTotal_ = res.assetSize;
+            }
+            postResult();
+
+            auto lastPost = std::chrono::steady_clock::now();
+            auto onProgress = [this, &lastPost](uint64_t done, uint64_t total) {
+                {
+                    std::lock_guard<std::mutex> lk(updateMutex_);
+                    updateDownloaded_ = done;
+                    if (total > 0) updateTotal_ = total;
+                }
+                const auto now = std::chrono::steady_clock::now();
+                if (now - lastPost >= std::chrono::milliseconds(200)) {
+                    lastPost = now;
+                    if (!shuttingDown_ && hostHwnd_ && IsWindow(hostHwnd_)) {
+                        PostMessageW(hostHwnd_, WM_BYTEON_UPDATE_RESULT, 0, 0);
+                    }
+                }
+            };
+
+            std::wstring dlErr;
+            const bool ok = UpdateChecker::DownloadAssetToFile(res.assetUrl, localPath, updateCancel_, onProgress, dlErr);
+            if (shuttingDown_) {
+                updateCheckRunning_.store(false);
+                return;
+            }
+            if (!ok || !UpdateChecker::IsInstallerReady(localPath, res.assetSize)) {
+                {
+                    std::lock_guard<std::mutex> lk(updateMutex_);
+                    if (updateCancel_.load()) {
+                        updatePhase_ = UpdatePhase::Idle;
+                    } else {
+                        updatePhase_ = UpdatePhase::Error;
+                        updateError_ = dlErr.empty() ? L"Update download failed." : dlErr;
+                    }
+                }
+                updateCheckRunning_.store(false);
+                postResult();
+                return;
+            }
+        }
+
         {
             std::lock_guard<std::mutex> lk(updateMutex_);
-            pendingUpdateInfo_ = std::move(res);
-            pendingUpdateUserInitiated_ = userInitiated;
+            updatePhase_ = UpdatePhase::Ready;
+            updateVersion_ = tagW;
+            updateInstallerPath_ = localPath;
+            if (updateTotal_ > 0) updateDownloaded_ = updateTotal_;
         }
         updateCheckRunning_.store(false);
-        if (!shuttingDown_ && hostHwnd_ && IsWindow(hostHwnd_)) {
-            PostMessageW(hostHwnd_, WM_BYTEON_UPDATE_RESULT, 0, 0);
-        }
+        postResult();
     });
 }
 
 void AppController::HandleUpdateCheckResult() {
-    ReleaseUpdateInfo info;
+    UpdatePhase phase = UpdatePhase::Idle;
+    std::wstring version, path, err;
+    uint64_t done = 0, total = 0;
     bool userInit = false;
     {
         std::lock_guard<std::mutex> lk(updateMutex_);
-        info = pendingUpdateInfo_;
-        userInit = pendingUpdateUserInitiated_;
+        phase = updatePhase_;
+        version = updateVersion_;
+        path = updateInstallerPath_;
+        err = updateError_;
+        done = updateDownloaded_;
+        total = updateTotal_;
+        userInit = updateUserInitiated_;
     }
-    if (!info.success) {
+
+    auto& ds = dashboardWnd_.State();
+    switch (phase) {
+    case UpdatePhase::Downloading: {
+        std::wstring msg = L"Downloading ByteOn " + version + L" in the background";
+        if (total > 0) {
+            msg += L" (" + std::to_wstring((done * 100) / total) + L"%)";
+        } else if (done > 0) {
+            msg += L" (" + FormatBytes(done, 1) + L")";
+        }
+        msg += L"...";
+        ds.statusBanner = msg;
+        dashboardWnd_.RefreshState();
+        break;
+    }
+    case UpdatePhase::UpToDate:
         if (userInit) {
-            dashboardWnd_.State().statusBanner = info.error.empty() ? L"Update check failed." : info.error;
+            ds.statusBanner = L"ByteOn is up to date (v" BYTEON_VERSION_WSTR L").";
             dashboardWnd_.RefreshState();
         }
-        return;
-    }
-    if (!info.available) {
+        break;
+    case UpdatePhase::Error:
+        LOG_INFOW("Update", L"Update failed: " + err);
         if (userInit) {
-            dashboardWnd_.State().statusBanner = L"ByteOn is up to date (v" BYTEON_VERSION_WSTR L").";
+            ds.statusBanner = err.empty() ? L"Update check failed." : err;
             dashboardWnd_.RefreshState();
         }
+        break;
+    case UpdatePhase::Ready:
+        ds.statusBanner = L"ByteOn " + version + L" is ready to install.";
+        dashboardWnd_.RefreshState();
+        PromptInstallReadyUpdate();
+        break;
+    default:
+        break;
+    }
+}
+
+void AppController::PromptInstallReadyUpdate() {
+    std::wstring version, path;
+    {
+        std::lock_guard<std::mutex> lk(updateMutex_);
+        version = updateVersion_;
+        path = updateInstallerPath_;
+    }
+    if (path.empty() || !UpdateChecker::IsInstallerReady(path, 0)) {
+        {
+            std::lock_guard<std::mutex> lk(updateMutex_);
+            updatePhase_ = UpdatePhase::Idle;
+            updateInstallerPath_.clear();
+        }
+        dashboardWnd_.State().statusBanner = L"The downloaded update is missing. Click Check for Updates again.";
+        dashboardWnd_.RefreshState();
         return;
     }
 
-    std::wstring tagW = Utf8ToWide(info.latestTag);
-    dashboardWnd_.State().statusBanner = L"New version " + tagW + L" is available on GitHub!";
-    dashboardWnd_.RefreshState();
+    trayIcon_.ShowBalloonAlert(L"ByteOn update ready",
+        L"ByteOn " + version + L" was downloaded and is ready to install.");
 
-    std::wstring prompt = L"A new version of ByteOn (" + tagW + L") is available on GitHub Releases.\n\n"
-        L"Would you like to download and install the update now?";
-    HWND owner = (dashboardWnd_.GetHwnd() && IsWindowVisible(dashboardWnd_.GetHwnd())) ? dashboardWnd_.GetHwnd() : nullptr;
-    if (MessageBoxW(owner, prompt.c_str(), L"ByteOn Update Available", MB_YESNO | MB_ICONINFORMATION) == IDYES) {
-        if (!info.assetUrl.empty()) {
-            std::wstring localExe, dlErr;
-            if (UpdateChecker::DownloadAssetToTemp(info.assetUrl, info.assetName.empty() ? L"ByteOn-Setup.exe" : info.assetName, localExe, dlErr)) {
-                ShellExecuteW(nullptr, L"open", localExe.c_str(), L"/SILENT", nullptr, SW_SHOWNORMAL);
-                PostQuitMessage(0);
-                return;
-            }
-        }
-        if (!info.releaseUrl.empty()) {
-            ShellExecuteW(nullptr, L"open", info.releaseUrl.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-        }
+    const HWND dashHwnd = dashboardWnd_.GetHwnd();
+    const HWND owner = (dashHwnd && IsWindowVisible(dashHwnd)) ? dashHwnd : nullptr;
+    const std::wstring prompt = L"ByteOn " + version +
+        L" has been downloaded in the background and is ready to install.\n\n"
+        L"Install now?\n\n"
+        L"ByteOn will close, install the update and start again.";
+    if (MessageBoxW(owner, prompt.c_str(), L"ByteOn Update Ready", MB_YESNO | MB_ICONINFORMATION) == IDYES) {
+        InstallReadyUpdate();
+    } else {
+        dashboardWnd_.State().statusBanner = L"ByteOn " + version +
+            L" is ready to install. Click Check for Updates to install it.";
+        dashboardWnd_.RefreshState();
     }
+}
+
+void AppController::InstallReadyUpdate() {
+    std::wstring path;
+    {
+        std::lock_guard<std::mutex> lk(updateMutex_);
+        path = updateInstallerPath_;
+    }
+    if (path.empty() || !UpdateChecker::IsInstallerReady(path, 0)) {
+        dashboardWnd_.State().statusBanner = L"The downloaded update is missing. Click Check for Updates again.";
+        dashboardWnd_.RefreshState();
+        return;
+    }
+    config_.SaveToFile(configPath_);
+    HINSTANCE result = ShellExecuteW(nullptr, L"open", path.c_str(), L"/S /NOMINIMIZED", nullptr, SW_SHOWNORMAL);
+    if (reinterpret_cast<INT_PTR>(result) <= 32) {
+        dashboardWnd_.State().statusBanner = L"Cannot start the update installer.";
+        dashboardWnd_.RefreshState();
+        return;
+    }
+    PostQuitMessage(0);
 }
 
 } // namespace byteon

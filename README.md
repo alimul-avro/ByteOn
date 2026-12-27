@@ -24,7 +24,7 @@
 </p>
 
 <p align="center">
-  <sub>v1.1.0 &nbsp;·&nbsp; Windows 10 / 11 x64 &nbsp;·&nbsp; 110 automated checks &nbsp;·&nbsp; Per-user installer, no admin required &nbsp;·&nbsp; Zero kernel drivers, zero .NET</sub>
+  <sub>v1.2.0 &nbsp;·&nbsp; Windows 10 / 11 x64 &nbsp;·&nbsp; 113 automated checks &nbsp;·&nbsp; Per-user installer, no admin required &nbsp;·&nbsp; Zero kernel drivers, zero .NET</sub>
 </p>
 
 ---
@@ -53,12 +53,12 @@
 
 Get the newest build from **[GitHub Releases](https://github.com/alimul-avro/ByteOn/releases/latest)**. Every release ships an installer, a portable zip and `SHA256SUMS.txt`.
 
-### Installer (recommended) — `ByteOn-1.1.0-win64-setup.exe`
+### Installer (recommended) — `ByteOn-1.2.0-win64-setup.exe`
 
 - Clean per-user Win32 installer: no administrator elevation required.
 - Creates a Start Menu shortcut, offers optional **Start with Windows**, preserves your configuration on upgrade and includes `ByteOnUninstall.exe`.
 
-### Portable — `ByteOn-1.1.0-win64-portable.zip`
+### Portable — `ByteOn-1.2.0-win64-portable.zip`
 
 - Extract anywhere and run `ByteOn.exe`. The zip includes `portable.flag`, so config, profiles, themes and logs stay inside `./data/`.
 
@@ -67,8 +67,8 @@ Get the newest build from **[GitHub Releases](https://github.com/alimul-avro/Byt
 `SHA256SUMS.txt` lists the SHA-256 hashes of both files.
 
 ```powershell
-Get-FileHash .\ByteOn-1.1.0-win64-setup.exe -Algorithm SHA256
-Get-FileHash .\ByteOn-1.1.0-win64-portable.zip -Algorithm SHA256
+Get-FileHash .\ByteOn-1.2.0-win64-setup.exe -Algorithm SHA256
+Get-FileHash .\ByteOn-1.2.0-win64-portable.zip -Algorithm SHA256
 ```
 
 Compare each output with the matching line in `SHA256SUMS.txt`.
@@ -110,7 +110,7 @@ ByteOn modernizes [TrafficMonitor](https://github.com/zhongyang219/TrafficMonito
   - Real laptop battery health (`Full Charge / Design × 100`), wear, cycle count, discharge rate, time on battery and event-driven charging history (`battery_history.json`).
 - **Performance-minded.** Bounded `IDWriteTextLayout` and measurement caches, zero-allocation ring-buffer snapshots, dirty-signature frame skipping (skips `BeginDraw` / `UpdateLayeredWindow` when pixels are unchanged), event-driven fullscreen detection, `ERROR_ACCESS_DENIED` PID caching and **Eco / Low-End Mode**.
 - **Collapsible 14-page dashboard.** Starts on **Processes** with a collapsible sidebar (`«`/`»` rail with hover labels): Processes, Overview, Power, CPU, Memory, GPU, Network, Storage, Battery, Taskbar, Floating Monitor, Themes, Settings and About — plus an always-on-top floating monitor, adaptive tray icon, **Start with Windows** and **Start Minimized** (`--minimized`).
-- **Stays current.** v1.0.1 added the automatic GitHub Releases self-updater; v1.0.2 aligned the version everywhere; v1.1.0 adds the Disk Analyzer storage tree and expands the test suite to 110 checks.
+- **Stays current.** The built-in updater checks GitHub Releases in the background, downloads the installer automatically, and asks before installing. Use **Check for Updates** in Settings or About at any time; the update never opens a GitHub page. v1.2.0 adds background download and install-ready prompts; v1.1.0 added the Disk Analyzer storage tree.
 
 ---
 
@@ -134,8 +134,8 @@ powershell -ExecutionPolicy Bypass -File scripts\package_release.ps1
 | Document | Purpose |
 | --- | --- |
 | [Build Instructions](docs/BUILD_INSTRUCTIONS.md) | Toolchain, build and packaging steps |
-| [GitHub Releases](https://github.com/alimul-avro/ByteOn/releases) | Current release notes (v1.1.0 and newer) and downloads |
-| [v1.1.0 Release Notes](docs/RELEASE_NOTES.md) | In-repo notes for the Disk Analyzer release |
+| [GitHub Releases](https://github.com/alimul-avro/ByteOn/releases) | Current release notes (v1.2.0 and newer) and downloads |
+| [v1.2.0 Release Notes](docs/RELEASE_NOTES.md) | In-repo notes for the background auto-update release |
 | [Changelog](CHANGELOG.md) | Complete change history |
 | [TrafficMonitor Audit Report](docs/AUDIT_REPORT.md) | Feature comparison with TrafficMonitor |
 | [Security & Performance Audit](docs/SECURITY_AND_PERFORMANCE_AUDIT.md) | Security and performance review |

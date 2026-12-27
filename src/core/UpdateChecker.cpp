@@ -40,6 +40,19 @@ std::array<int, 3> ParseSemVer(const std::string& raw) {
     return parts;
 }
 
+std::wstring SanitizeFileName(const std::wstring& raw) {
+    std::wstring name = raw;
+    const size_t slash = name.find_last_of(L"/\\");
+    if (slash != std::wstring::npos) name = name.substr(slash + 1);
+    std::wstring out;
+    for (wchar_t c : name) {
+        const bool ok = (c >= L'a' && c <= L'z') || (c >= L'A' && c <= L'Z') ||
+            (c >= L'0' && c <= L'9') || c == L'.' || c == L'-' || c == L'_';
+        out.push_back(ok ? c : L'_');
+    }
+    return out;
+}
+
 bool WinHttpGetString(const std::wstring& host, const std::wstring& path, std::string& bodyOut, std::wstring& errOut) {
     HINTERNET hSession = WinHttpOpen(L"ByteOn-Updater/1.0", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
         WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
@@ -105,6 +118,31 @@ bool WinHttpGetString(const std::wstring& host, const std::wstring& path, std::s
 
 } // namespace
 
+std::filesystem::path UpdateChecker::UpdateDownloadDir() {
+    return GetAppDataDir() / L"updates";
+}
+
+std::wstring UpdateChecker::InstallerFileName(const std::string& tag, const std::wstring& assetName) {
+    std::wstring name = SanitizeFileName(assetName);
+    if (name.empty() || name == L"." || name == L"..") {
+        std::wstring cleanTag = SanitizeFileName(Utf8ToWide(tag));
+        name = L"ByteOn-" + (cleanTag.empty() ? std::wstring(L"update") : cleanTag) + L"-setup.exe";
+    } else if (name.size() < 4 || _wcsicmp(name.c_str() + name.size() - 4, L".exe") != 0) {
+        name += L".exe";
+    }
+    return name;
+}
+
+bool UpdateChecker::IsInstallerReady(const std::wstring& path, uint64_t expectedSize) {
+    if (path.empty()) return false;
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(path, ec)) return false;
+    const auto size = std::filesystem::file_size(path, ec);
+    if (ec || size == 0) return false;
+    if (expectedSize > 0 && size != expectedSize) return false;
+    return true;
+}
+
 bool UpdateChecker::IsNewerVersion(const std::string& latestTag, const std::string& currentVer) {
     auto l = ParseSemVer(latestTag);
     auto c = ParseSemVer(currentVer);
@@ -145,17 +183,29 @@ ReleaseUpdateInfo UpdateChecker::CheckLatestGitHubRelease(
                 (info.assetUrl.empty() && name.size() > 4 && name.substr(name.size() - 4) == ".exe")) {
                 info.assetName = Utf8ToWide(name);
                 info.assetUrl = Utf8ToWide(url);
+                const auto& sizeVal = asset.Get("size");
+                info.assetSize = sizeVal.IsNumber() ? sizeVal.AsUInt64(0) : 0;
             }
         }
     }
     return info;
 }
 
-bool UpdateChecker::DownloadAssetToTemp(
+bool UpdateChecker::DownloadAssetToFile(
     const std::wstring& url,
-    const std::wstring& fileName,
-    std::wstring& localPathOut,
+    const std::wstring& localPath,
+    const std::atomic<bool>& cancelFlag,
+    const std::function<void(uint64_t downloaded, uint64_t total)>& onProgress,
     std::wstring& errOut) {
+    if (cancelFlag.load()) {
+        errOut = L"Update download cancelled.";
+        return false;
+    }
+    if (url.empty() || localPath.empty()) {
+        errOut = L"No update installer is available for download.";
+        return false;
+    }
+
     URL_COMPONENTS uc{};
     uc.dwStructSize = sizeof(uc);
     wchar_t hostBuf[256]{};
@@ -209,37 +259,93 @@ bool UpdateChecker::DownloadAssetToTemp(
         return false;
     }
 
+    uint64_t contentLength = 0;
+    {
+        DWORD len = 0;
+        DWORD lenSize = sizeof(len);
+        if (WinHttpQueryHeaders(hRequest, WINHTTP_QUERY_CONTENT_LENGTH | WINHTTP_QUERY_FLAG_NUMBER,
+                WINHTTP_HEADER_NAME_BY_INDEX, &len, &lenSize, WINHTTP_NO_HEADER_INDEX) && len > 0) {
+            contentLength = len;
+        }
+    }
+
     std::error_code ec;
-    auto dir = std::filesystem::temp_directory_path() / L"ByteOnUpdate";
-    std::filesystem::create_directories(dir, ec);
-    auto outPath = dir / fileName;
-    HANDLE hf = CreateFileW(outPath.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    const std::filesystem::path outPath(localPath);
+    std::filesystem::create_directories(outPath.parent_path(), ec);
+    std::filesystem::path partPath = outPath;
+    partPath += L".part";
+
+    HANDLE hf = CreateFileW(partPath.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (hf == INVALID_HANDLE_VALUE) {
         WinHttpCloseHandle(hRequest);
         WinHttpCloseHandle(hConnect);
         WinHttpCloseHandle(hSession);
-        errOut = L"Cannot create temporary installer file.";
+        errOut = L"Cannot create the update file.";
         return false;
     }
 
-    DWORD avail = 0;
-    while (WinHttpQueryDataAvailable(hRequest, &avail) && avail > 0) {
-        std::vector<BYTE> buf(avail);
-        DWORD readBytes = 0;
-        if (WinHttpReadData(hRequest, buf.data(), avail, &readBytes) && readBytes > 0) {
-            DWORD written = 0;
-            WriteFile(hf, buf.data(), readBytes, &written, nullptr);
-        } else {
+    if (onProgress) onProgress(0, contentLength);
+
+    uint64_t downloaded = 0;
+    bool complete = true;
+    while (true) {
+        if (cancelFlag.load()) {
+            complete = false;
+            errOut = L"Update download cancelled.";
             break;
         }
+        DWORD avail = 0;
+        if (!WinHttpQueryDataAvailable(hRequest, &avail)) {
+            complete = false;
+            errOut = L"Network error during update download.";
+            break;
+        }
+        if (avail == 0) break;
+
+        std::vector<BYTE> buf(std::min<DWORD>(avail, 65536));
+        DWORD readBytes = 0;
+        if (!WinHttpReadData(hRequest, buf.data(), static_cast<DWORD>(buf.size()), &readBytes)) {
+            complete = false;
+            errOut = L"Network error during update download.";
+            break;
+        }
+        if (readBytes == 0) break;
+
+        DWORD written = 0;
+        if (!WriteFile(hf, buf.data(), readBytes, &written, nullptr) || written != readBytes) {
+            complete = false;
+            errOut = L"Cannot write the update file.";
+            break;
+        }
+        downloaded += readBytes;
+        if (onProgress) onProgress(downloaded, contentLength);
     }
 
+    FlushFileBuffers(hf);
     CloseHandle(hf);
     WinHttpCloseHandle(hRequest);
     WinHttpCloseHandle(hConnect);
     WinHttpCloseHandle(hSession);
-    localPathOut = outPath.wstring();
-    return true;
+
+    if (complete && downloaded == 0) {
+        complete = false;
+        errOut = L"The update download is empty.";
+    }
+    if (complete && contentLength > 0 && downloaded != contentLength) {
+        complete = false;
+        errOut = L"The update download is incomplete.";
+    }
+    if (complete) {
+        if (!MoveFileExW(partPath.c_str(), outPath.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+            complete = false;
+            errOut = L"Cannot save the update installer.";
+        }
+    }
+    if (!complete) {
+        std::error_code rmEc;
+        std::filesystem::remove(partPath, rmEc);
+    }
+    return complete;
 }
 
 } // namespace byteon

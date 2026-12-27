@@ -823,7 +823,7 @@ float DashboardPages::RenderSettings(ID2D1RenderTarget* rt, float x, float y, fl
         }
         gy += 42.0f;
         if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 16, gy, x + w - 210, gy + 36),
-                L"Automatic GitHub Updates", L"Check github.com/alimul-avro/ByteOn/releases/latest on startup",
+                L"Automatic Updates", L"Check on startup, download in the background, and ask before installing",
                 st.config->general.checkUpdates, st.activeTheme, st.config->typography, in)) changed();
         if (UiToolkit::DrawButton(rt, D2D1::RectF(x + w - 196, gy + 3, x + w - 16, gy + 33),
                 L"Check for Updates", st.activeTheme, st.config->typography, in, true, false, false, 8.6f)) {
