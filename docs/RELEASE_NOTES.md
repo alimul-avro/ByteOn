@@ -1,7 +1,30 @@
-# ByteOn – System Monitor v1.3.0 Release Notes
+# ByteOn – System Monitor v1.4.0 Release Notes
 
 **Tagline:** *Every Byte. Every Detail.*
 **Target Platform:** Windows 10 & Windows 11 (x64)
+
+---
+
+## What's New in v1.4.0
+
+### Command-line output
+- `ByteOn.exe --status` prints a one-line summary: CPU, RAM, network, processes and battery.
+- `ByteOn.exe --json` prints a JSON snapshot with CPU, RAM, GPU, network, battery, processes and volumes.
+- Both modes return at once and do not open a window.
+
+### Alerts
+- **Per-alert switches:** CPU, RAM, Temperature and Battery alerts can be turned on or off in Settings > Monitoring.
+- **Export Alert History CSV:** New button in Settings > Monitoring.
+- **Mute Alerts for 1 Hour:** New tray menu item. Balloons stop for one hour, but alerts still show in the status and history.
+
+### General
+- **Keep Awake:** New button on the Power page. ByteOn asks Windows to stay awake and keeps the setting after restart.
+- **Remember Last Page:** New option in Settings > General.
+- **Clean Temp on Start:** New option in Settings > General. Deletes Temp items older than 7 days at startup.
+- **Config backup and log cleanup:** ByteOn saves `config.backup.json` at each start and removes old log files by the retention days setting.
+
+### Tests
+- Automated test suite: **118 checks**. `--status` and `--json` verified by running the built app.
 
 ---
 

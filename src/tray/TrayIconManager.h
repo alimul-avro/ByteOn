@@ -28,6 +28,7 @@ public:
         CmdToggleStartWithWindows = 44007,
         CmdToggleStartMinimized = 44008,
         CmdTogglePopover = 44009,
+        CmdMuteAlerts = 44010,
         CmdProfileBase = 45000,
         CmdThemeBase = 46000
     };

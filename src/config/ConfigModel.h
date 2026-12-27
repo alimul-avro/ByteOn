@@ -167,6 +167,10 @@ struct GeneralConfig {
     bool checkUpdates = true;
     int updateChannel = 0; // 0 = Stable, 1 = Beta
     std::string skippedUpdateTag;
+    bool rememberLastPage = false;
+    int lastPage = 0;
+    bool cleanTempOnStart = false;
+    bool keepAwake = false;
     std::string language = "en-US";
     bool firstLaunchCompleted = false;
     bool sidebarCollapsed = false;
@@ -200,6 +204,10 @@ struct AlertConfig {
     bool quietHours = false;
     int quietStartHour = 23;
     int quietEndHour = 7;
+    bool alertCpu = true;
+    bool alertRam = true;
+    bool alertTemp = true;
+    bool alertBattery = true;
 
     JsonValue ToJson() const;
     static AlertConfig FromJson(const JsonValue& v);

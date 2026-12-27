@@ -9,6 +9,7 @@
 #include <commdlg.h>
 #include <shellapi.h>
 #include <tlhelp32.h>
+#include <chrono>
 #include <algorithm>
 #include <chrono>
 #include <ctime>
@@ -65,6 +66,11 @@ bool AppController::Initialize(HINSTANCE hInst, bool startMinimized, int initial
 
     std::error_code ec;
     const bool hasExistingConfig = std::filesystem::exists(configPath_, ec);
+    if (hasExistingConfig) {
+        std::error_code bec;
+        std::filesystem::copy_file(configPath_, dataDir_ / L"config.backup.json",
+            std::filesystem::copy_options::overwrite_existing, bec);
+    }
     config_ = AppConfig::LoadFromFile(configPath_);
     const bool regEnabled = StartupManager::IsEnabled();
     config_.general.startWithWindows = regEnabled;
@@ -73,6 +79,20 @@ bool AppController::Initialize(HINSTANCE hInst, bool startMinimized, int initial
     }
     if (forceFloating) config_.floating.enabled = true;
     Logger::Instance().SetLevel(static_cast<LogLevel>(std::clamp(config_.advanced.logLevel, 0, 3)));
+    {
+        std::error_code lec;
+        const auto logsDir = dataDir_ / L"logs";
+        const int keepDays = std::max(1, config_.advanced.historyRetentionDays);
+        const auto cutoff = std::filesystem::file_time_type::clock::now() - std::chrono::hours(24 * keepDays);
+        for (const auto& entry : std::filesystem::directory_iterator(logsDir, lec)) {
+            if (lec) break;
+            std::error_code sec;
+            if (!entry.is_regular_file(sec)) continue;
+            if (entry.path().filename() == L"byteon.log") continue;
+            auto wt = entry.last_write_time(sec);
+            if (!sec && wt < cutoff) std::filesystem::remove(entry.path(), sec);
+        }
+    }
 
     // Coordinator message window
     raiseMsg_ = SingleInstance::GetRaiseMessageId();
@@ -98,8 +118,13 @@ bool AppController::Initialize(HINSTANCE hInst, bool startMinimized, int initial
         config_.alerts.sustainSeconds,
         config_.alerts.quietHours,
         config_.alerts.quietStartHour,
-        config_.alerts.quietEndHour
+        config_.alerts.quietEndHour,
+        config_.alerts.alertCpu,
+        config_.alerts.alertRam,
+        config_.alerts.alertTemp,
+        config_.alerts.alertBattery
     });
+    SetThreadExecutionState(ES_CONTINUOUS | (config_.general.keepAwake ? ES_SYSTEM_REQUIRED : 0));
     monitoring_.SetAlertCallback([this](const std::wstring& title, const std::wstring& body) {
         {
             std::lock_guard<std::mutex> lk(alertMutex_);
@@ -182,6 +207,9 @@ bool AppController::Initialize(HINSTANCE hInst, bool startMinimized, int initial
     dashboardWnd_.SetOnRequestExit([this]() { PostQuitMessage(0); });
     dashboardWnd_.SetOnPageStateChanged([this](bool visible, DashboardPage page) {
         monitoring_.SetProcessesViewActive(visible && page == DashboardPage::Processes);
+        if (visible && config_.general.rememberLastPage) {
+            config_.general.lastPage = static_cast<int>(page);
+        }
     });
 
     auto& ds = dashboardWnd_.State();
@@ -200,6 +228,7 @@ bool AppController::Initialize(HINSTANCE hInst, bool startMinimized, int initial
     ds.onRequestProcessRefresh = [this]() { monitoring_.RequestImmediateSample(); };
     ds.onCheckUpdates = [this]() { StartUpdateCheck(true); };
     ds.onExportAllSettings = [this]() { ExportAllSettings(); };
+    ds.onExportAlertHistory = [this]() { ExportAlertHistory(); };
     ds.onImportAllSettings = [this]() { ImportAllSettings(); };
 
     subToken_ = monitoring_.Subscribe([this](const std::shared_ptr<const SystemSnapshot>&) {
@@ -215,13 +244,20 @@ bool AppController::Initialize(HINSTANCE hInst, bool startMinimized, int initial
     if (!hideDash || initialPageOverride >= 0) {
         DashboardPage pg = (initialPageOverride >= 0 && initialPageOverride < static_cast<int>(DashboardPage::Count))
             ? static_cast<DashboardPage>(initialPageOverride)
-            : DashboardPage::Processes;
+            : ((config_.general.rememberLastPage && config_.general.lastPage >= 0 &&
+                config_.general.lastPage < static_cast<int>(DashboardPage::Count))
+                ? static_cast<DashboardPage>(config_.general.lastPage)
+                : DashboardPage::Processes);
         dashboardWnd_.Show(pg);
     }
 
     if (!config_.general.firstLaunchCompleted) {
         config_.general.firstLaunchCompleted = true;
         config_.SaveToFile(configPath_);
+    }
+
+    if (config_.general.cleanTempOnStart) {
+        EmptyTempNow();
     }
 
     if (config_.general.checkUpdates) {
@@ -257,6 +293,7 @@ void AppController::Shutdown() {
         subToken_ = 0;
     }
     monitoring_.Stop();
+    SetThreadExecutionState(ES_CONTINUOUS);
     config_.SaveToFile(configPath_);
 
     if (hostHwnd_) {
@@ -333,8 +370,13 @@ void AppController::OnConfigChanged(bool saveNow) {
         config_.alerts.sustainSeconds,
         config_.alerts.quietHours,
         config_.alerts.quietStartHour,
-        config_.alerts.quietEndHour
+        config_.alerts.quietEndHour,
+        config_.alerts.alertCpu,
+        config_.alerts.alertRam,
+        config_.alerts.alertTemp,
+        config_.alerts.alertBattery
     });
+    SetThreadExecutionState(ES_CONTINUOUS | (config_.general.keepAwake ? ES_SYSTEM_REQUIRED : 0));
     Logger::Instance().SetLevel(static_cast<LogLevel>(std::clamp(config_.advanced.logLevel, 0, 3)));
     SyncHotkeys();
     if (saveNow) {
@@ -616,6 +658,42 @@ void AppController::HandleTaskbarCommand(UINT cmd) {
     }
 }
 
+void AppController::ExportAlertHistory() {
+    wchar_t fileBuf[MAX_PATH] = L"byteon_alerts.csv";
+    OPENFILENAMEW ofn{};
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = hostHwnd_;
+    ofn.lpstrFilter = L"CSV Files (*.csv)\0*.csv\0All Files (*.*)\0*.*\0\0";
+    ofn.lpstrFile = fileBuf;
+    ofn.nMaxFile = MAX_PATH;
+    ofn.lpstrDefExt = L"csv";
+    ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST;
+    if (!GetSaveFileNameW(&ofn)) return;
+    std::vector<std::wstring> hist;
+    {
+        std::lock_guard<std::mutex> lk(alertMutex_);
+        hist = alertHistory_;
+    }
+    auto esc = [](const std::string& s) {
+        std::string o;
+        for (char c : s) {
+            if (c == '"') o += "\"\"";
+            else if (c != '\r' && c != '\n') o += c;
+        }
+        return o;
+    };
+    std::string csv = "time,message\n";
+    for (const auto& line : hist) {
+        const std::string u = WideToUtf8(line);
+        std::string ts = u.size() > 16 ? u.substr(0, 16) : "";
+        std::string msg = u.size() > 18 ? u.substr(18) : u;
+        csv += "\"" + esc(ts) + "\",\"" + esc(msg) + "\"\n";
+    }
+    const bool ok = WriteTextFileUtf8Atomic(fileBuf, csv);
+    dashboardWnd_.State().statusBanner = ok ? L"Alert history exported to CSV." : L"Could not write the alert history file.";
+    dashboardWnd_.RefreshState();
+}
+
 void AppController::HandleTrayCommand(UINT cmd) {
     if (cmd == TrayIconManager::CmdTogglePopover) {
         popoverWnd_.Toggle(monitoring_.GetLatestSnapshot(), config_, ResolveMainTheme());
@@ -642,6 +720,10 @@ void AppController::HandleTrayCommand(UINT cmd) {
         dashboardWnd_.State().statusBanner = config_.general.startMinimized
             ? L"Start Minimized enabled." : L"Start Minimized disabled.";
         OnConfigChanged(true);
+    } else if (cmd == TrayIconManager::CmdMuteAlerts) {
+        alertsMutedUntil_ = GetTickCount64() + 3600000ULL;
+        dashboardWnd_.State().statusBanner = L"Alert tray balloons muted for 1 hour.";
+        dashboardWnd_.RefreshState();
     } else if (cmd == TrayIconManager::CmdOpenSettings) {
         dashboardWnd_.Show(DashboardPage::Settings);
     } else if (cmd == TrayIconManager::CmdBatteryDetails) {
@@ -702,7 +784,8 @@ LRESULT AppController::HandleHostMessage(UINT msg, WPARAM wParam, LPARAM lParam)
             }
             WriteTextFileUtf8Atomic(dataDir_ / L"alerts_history.log", logText);
         }
-        if (config_.alerts.trayNotifications && !body.empty()) {
+        const bool muted = GetTickCount64() < alertsMutedUntil_;
+        if (config_.alerts.trayNotifications && !body.empty() && !muted) {
             trayIcon_.ShowBalloonAlert(title, body);
         }
         return 0;

@@ -46,6 +46,10 @@ struct AlertSettings {
     bool quietHours = false;
     int quietStartHour = 23;
     int quietEndHour = 7;
+    bool alertCpu = true;
+    bool alertRam = true;
+    bool alertTemp = true;
+    bool alertBattery = true;
 };
 
 class MonitoringEngine {

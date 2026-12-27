@@ -855,7 +855,15 @@ float DashboardPages::RenderSettings(ID2D1RenderTarget* rt, float x, float y, fl
             UiToolkit::DrawLabel(rt, L"Beta channel also offers pre-releases",
                 D2D1::RectF(x + 306, gy, x + w - 16, gy + 30), st.activeTheme.palette.secondaryText, ds, 8.6f, 400);
         }
-        return curY + 336.0f;
+        gy += 42.0f;
+        if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 16, gy, x + w - 16, gy + 36),
+                L"Clean Temp on Start", L"Delete Temp items older than 7 days in the background when ByteOn starts",
+                gen.cleanTempOnStart, st.activeTheme, st.config->typography, in)) changed();
+        gy += 42.0f;
+        if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 16, gy, x + w - 16, gy + 36),
+                L"Remember Last Page", L"Open the Dashboard on the page you used last time",
+                gen.rememberLastPage, st.activeTheme, st.config->typography, in)) changed();
+        return curY + 420.0f;
     }
 
     if (st.settingsTab == SettingsSubTab::Fonts) {
@@ -1089,7 +1097,7 @@ float DashboardPages::RenderSettings(ID2D1RenderTarget* rt, float x, float y, fl
 
         // Resource Alerts card
         const float alertY = curY + 382.0f;
-        const float alertH = 506.0f;
+        const float alertH = 576.0f;
         UiToolkit::DrawCard(rt, D2D1::RectF(x, alertY, x + w, alertY + alertH), st.activeTheme);
         float ay = alertY + 14.0f;
         auto& al = st.config->alerts;
@@ -1097,6 +1105,18 @@ float DashboardPages::RenderSettings(ID2D1RenderTarget* rt, float x, float y, fl
                 L"Enable Threshold Resource Alerts", L"Notify when sustained CPU, RAM, Temperature, or Low Battery thresholds are exceeded",
                 al.enabled, st.activeTheme, st.config->typography, in)) changed();
         ay += 38.0f;
+        {
+            const float atW = (w - 48.0f) / 4.0f;
+            if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 16, ay, x + 16 + atW - 8, ay + 30),
+                    L"CPU Alert", L"", al.alertCpu, st.activeTheme, st.config->typography, in)) changed();
+            if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 24 + atW, ay, x + 24 + atW * 2 - 8, ay + 30),
+                    L"RAM Alert", L"", al.alertRam, st.activeTheme, st.config->typography, in)) changed();
+            if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 32 + atW * 2, ay, x + 32 + atW * 3 - 8, ay + 30),
+                    L"Temp Alert", L"", al.alertTemp, st.activeTheme, st.config->typography, in)) changed();
+            if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 40 + atW * 3, ay, x + w - 16, ay + 30),
+                    L"Battery Alert", L"", al.alertBattery, st.activeTheme, st.config->typography, in)) changed();
+        }
+        ay += 36.0f;
         if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 16, ay, x + w - 16, ay + 30),
                 L"Windows Tray Balloon Notifications", L"Show native tray notification when sustained alerts trigger (60s cooldown)",
                 al.trayNotifications, st.activeTheme, st.config->typography, in)) changed();
@@ -1160,6 +1180,11 @@ float DashboardPages::RenderSettings(ID2D1RenderTarget* rt, float x, float y, fl
                     st.activeTheme.palette.secondaryText, ds, 8.3f, 400);
                 ay += 22.0f;
             }
+        }
+        ay += 6.0f;
+        if (UiToolkit::DrawButton(rt, D2D1::RectF(x + 16, ay, x + 216, ay + 30),
+                L"Export Alert History CSV", st.activeTheme, st.config->typography, in, false, false, false, 8.4f)) {
+            if (st.onExportAlertHistory) st.onExportAlertHistory();
         }
         return alertY + alertH;
     }

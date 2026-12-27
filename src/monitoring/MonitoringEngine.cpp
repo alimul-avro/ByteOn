@@ -226,10 +226,10 @@ void MonitoringEngine::CollectTick(bool forceProcesses) {
             const bool lowBat = snap->battery.present && !snap->battery.acOnline &&
                                 snap->battery.percentage <= alertCfg.batteryLowPct;
 
-            cpuSustainMs_ = (cpuPct >= alertCfg.cpuThresholdPct) ? (cpuSustainMs_ + dtMs) : 0;
-            ramSustainMs_ = (ramPct >= alertCfg.ramThresholdPct) ? (ramSustainMs_ + dtMs) : 0;
-            tempSustainMs_ = (maxTemp >= alertCfg.tempThresholdC && maxTemp > 0.0) ? (tempSustainMs_ + dtMs) : 0;
-            batSustainMs_ = lowBat ? (batSustainMs_ + dtMs) : 0;
+            cpuSustainMs_ = (alertCfg.alertCpu && cpuPct >= alertCfg.cpuThresholdPct) ? (cpuSustainMs_ + dtMs) : 0;
+            ramSustainMs_ = (alertCfg.alertRam && ramPct >= alertCfg.ramThresholdPct) ? (ramSustainMs_ + dtMs) : 0;
+            tempSustainMs_ = (alertCfg.alertTemp && maxTemp >= alertCfg.tempThresholdC && maxTemp > 0.0) ? (tempSustainMs_ + dtMs) : 0;
+            batSustainMs_ = (alertCfg.alertBattery && lowBat) ? (batSustainMs_ + dtMs) : 0;
 
             std::vector<std::wstring> activeMsgs;
             if (cpuSustainMs_ >= sustainReqMs) {

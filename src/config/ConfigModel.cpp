@@ -177,6 +177,10 @@ JsonValue GeneralConfig::ToJson() const {
     v.Set("checkUpdates", checkUpdates);
     v.Set("updateChannel", updateChannel);
     v.Set("skippedUpdateTag", skippedUpdateTag);
+    v.Set("rememberLastPage", rememberLastPage);
+    v.Set("lastPage", lastPage);
+    v.Set("cleanTempOnStart", cleanTempOnStart);
+    v.Set("keepAwake", keepAwake);
     v.Set("language", language);
     v.Set("firstLaunchCompleted", firstLaunchCompleted);
     v.Set("sidebarCollapsed", sidebarCollapsed);
@@ -193,6 +197,10 @@ GeneralConfig GeneralConfig::FromJson(const JsonValue& v) {
     if (v.Has("checkUpdates")) g.checkUpdates = v.Get("checkUpdates").AsBool(false);
     if (v.Has("updateChannel")) g.updateChannel = std::clamp(v.Get("updateChannel").AsInt(0), 0, 1);
     if (v.Has("skippedUpdateTag")) g.skippedUpdateTag = v.Get("skippedUpdateTag").AsString("");
+    if (v.Has("rememberLastPage")) g.rememberLastPage = v.Get("rememberLastPage").AsBool(false);
+    if (v.Has("lastPage")) g.lastPage = std::clamp(v.Get("lastPage").AsInt(0), 0, 14);
+    if (v.Has("cleanTempOnStart")) g.cleanTempOnStart = v.Get("cleanTempOnStart").AsBool(false);
+    if (v.Has("keepAwake")) g.keepAwake = v.Get("keepAwake").AsBool(false);
     if (v.Has("language")) g.language = v.Get("language").AsString("en-US");
     if (v.Has("firstLaunchCompleted")) g.firstLaunchCompleted = v.Get("firstLaunchCompleted").AsBool(false);
     if (v.Has("sidebarCollapsed")) g.sidebarCollapsed = v.Get("sidebarCollapsed").AsBool(false);
@@ -236,6 +244,10 @@ JsonValue AlertConfig::ToJson() const {
     v.Set("quietHours", quietHours);
     v.Set("quietStartHour", quietStartHour);
     v.Set("quietEndHour", quietEndHour);
+    v.Set("alertCpu", alertCpu);
+    v.Set("alertRam", alertRam);
+    v.Set("alertTemp", alertTemp);
+    v.Set("alertBattery", alertBattery);
     return v;
 }
 
@@ -253,6 +265,10 @@ AlertConfig AlertConfig::FromJson(const JsonValue& v) {
     if (v.Has("quietHours")) a.quietHours = v.Get("quietHours").AsBool(false);
     if (v.Has("quietStartHour")) a.quietStartHour = std::clamp(v.Get("quietStartHour").AsInt(23), 0, 23);
     if (v.Has("quietEndHour")) a.quietEndHour = std::clamp(v.Get("quietEndHour").AsInt(7), 0, 23);
+    if (v.Has("alertCpu")) a.alertCpu = v.Get("alertCpu").AsBool(true);
+    if (v.Has("alertRam")) a.alertRam = v.Get("alertRam").AsBool(true);
+    if (v.Has("alertTemp")) a.alertTemp = v.Get("alertTemp").AsBool(true);
+    if (v.Has("alertBattery")) a.alertBattery = v.Get("alertBattery").AsBool(true);
     return a;
 }
 

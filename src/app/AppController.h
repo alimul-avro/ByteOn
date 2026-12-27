@@ -54,6 +54,7 @@ private:
     void PromptInstallReadyUpdate();
     void InstallReadyUpdate();
     void ExportAllSettings();
+    void ExportAlertHistory();
     void ImportAllSettings();
     void RunFreeRam();
     void EmptyTempNow();
@@ -98,6 +99,7 @@ private:
     std::wstring pendingToastTitle_;
     std::wstring pendingToastBody_;
     std::vector<std::wstring> alertHistory_;
+    ULONGLONG alertsMutedUntil_ = 0;
 
     std::mutex updateMutex_;
     UpdatePhase updatePhase_ = UpdatePhase::Idle;

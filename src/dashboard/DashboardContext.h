@@ -100,6 +100,7 @@ struct DashboardState {
     std::function<void()> onRequestProcessRefresh;
     std::function<void()> onCheckUpdates;
     std::function<void()> onExportAllSettings;
+    std::function<void()> onExportAlertHistory;
     std::function<void()> onImportAllSettings;
     std::function<void()> onToggleBenchmarkRecord;
 };

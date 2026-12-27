@@ -747,6 +747,15 @@ float DashboardPages::RenderPower(ID2D1RenderTarget* rt, float x, float y, float
     const auto& ds = st.config->typography.ResolveFor(FontTarget::Dashboard);
     DrawHeader(rt, x, y, w - 210.0f, L"Power Consumption",
         L"Real-time CPU RAPL, GPU NVML, Battery, and System power draw (measured sensors only)", st);
+    if (UiToolkit::DrawButton(rt, D2D1::RectF(x + w - 322.0f, y + 6.0f, x + w - 212.0f, y + 38.0f),
+            st.config->general.keepAwake ? L"Keep Awake: On" : L"Keep Awake: Off",
+            st.activeTheme, st.config->typography, in, false, st.config->general.keepAwake, false, 8.2f)) {
+        st.config->general.keepAwake = !st.config->general.keepAwake;
+        st.statusBanner = st.config->general.keepAwake
+            ? L"Keep awake enabled. ByteOn will ask Windows to stay on."
+            : L"Keep awake disabled.";
+        if (st.onConfigChanged) st.onConfigChanged();
+    }
     std::wstring recLabel = st.isRecordingBenchmark
         ? (L"Stop & Save (" + std::to_wstring(st.recordedBenchmarkSamples) + L")")
         : L"Record Benchmark (CSV)";

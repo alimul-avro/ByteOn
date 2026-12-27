@@ -175,6 +175,7 @@ void TrayIconManager::ShowContextMenu() {
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING | (cfg_.general.startWithWindows ? MF_CHECKED : 0), CmdToggleStartWithWindows, L"Start with Windows");
     AppendMenuW(menu, MF_STRING | (cfg_.general.startMinimized ? MF_CHECKED : 0), CmdToggleStartMinimized, L"Start Minimized");
+    AppendMenuW(menu, MF_STRING, CmdMuteAlerts, L"Mute Alerts for 1 Hour");
     AppendMenuW(menu, MF_STRING, CmdOpenSettings, L"Settings...");
     AppendMenuW(menu, MF_STRING, CmdExit, L"Exit ByteOn");
 

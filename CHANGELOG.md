@@ -2,6 +2,18 @@
 
 All notable changes to **ByteOn – System Monitor** are documented in this file.
 
+## [1.4.0] - 2026-12-27
+
+### Added
+- **Command-line status:** `ByteOn.exe --status` prints a one-line system summary. `ByteOn.exe --json` prints a JSON snapshot (CPU, RAM, GPU, network, battery, processes and volumes). Both exit without opening a window or taking the single-instance lock.
+- **Per-alert switches:** Turn CPU, RAM, Temperature and Battery alerts on or off one by one in Settings > Monitoring.
+- **Export Alert History CSV:** Save the alert history to a CSV file from Settings > Monitoring.
+- **Mute Alerts for 1 Hour:** New tray menu item stops alert balloons for one hour. Alerts still show in the status and history.
+- **Keep Awake:** New button on the Power page asks Windows to stay awake while ByteOn runs. The setting is saved.
+- **Remember Last Page:** Option in Settings > General opens the Dashboard on the page you used last time.
+- **Clean Temp on Start:** Option in Settings > General deletes Temp items older than 7 days when ByteOn starts.
+- **Config backup and log cleanup:** ByteOn copies `config.json` to `config.backup.json` at each start and removes old log files by the retention days setting.
+
 ## [1.3.0] - 2026-12-27
 
 ### Added
