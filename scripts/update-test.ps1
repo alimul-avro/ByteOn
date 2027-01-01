@@ -107,8 +107,8 @@ try {
   '--- The setup that older versions start keeps the folder and the start with Windows'
   Running | Stop-Process -Force
   $home1 = "$env:LOCALAPPDATA/Programs/ByteOn"; $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
-  Start-Process "$work/old-setup.exe" '/S /STARTUP /NOSTART' -Wait
-  Start-Process "$work/new-setup.exe" '/S /NOMINIMIZED' -Wait
+  (Start-Process "$work/old-setup.exe" '/S /STARTUP /NOSTART' -PassThru).WaitForExit()
+  (Start-Process "$work/new-setup.exe" '/S /NOMINIMIZED' -PassThru).WaitForExit() # Not -Wait, which also waits for ByteOn.
   if (-not (Get-ItemProperty $run).ByteOnSystemMonitor) { throw 'It no longer starts with Windows' }
   if ((Get-FileHash "$home1/ByteOn.exe").Hash -ne (Get-FileHash "$work/new/ByteOn.exe").Hash) { throw 'The setup did not update ByteOn' }
   'ok: the update from older versions'
