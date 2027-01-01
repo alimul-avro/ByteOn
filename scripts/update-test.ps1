@@ -64,7 +64,7 @@ function Is($version) { (Get-FileHash $exe).Hash -eq (Get-FileHash "$work/$($ver
 function Ready { (Test-Path "$data/updates/state.json") -and (Get-Content "$data/updates/state.json" -Raw) -match '"ready": *"99.0.0"' }
 Add-Type -Namespace Win -Name Api -MemberDefinition '[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string c, string t); [DllImport("user32.dll")] public static extern bool PostThreadMessageW(uint id, uint msg, IntPtr w, IntPtr l); [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);'
 # WM_QUIT is what the Exit command of ByteOn posts.
-function Quit { $n = [uint32]0; $t = [Win.Api]::GetWindowThreadProcessId([Win.Api]::FindWindowW($null, 'ByteOn Coordinator'), [ref]$n); [void][Win.Api]::PostThreadMessageW($t, 0x12, 0, 0) }
+function Quit { $n = [uint32]0; $t = [Win.Api]::GetWindowThreadProcessId([Win.Api]::FindWindowW('ByteOnAppCoordinatorClass', 'ByteOn Coordinator'), [ref]$n); [void][Win.Api]::PostThreadMessageW($t, 0x12, 0, 0) }
 
 try {
   '--- The question comes first, and nothing goes online before the answer'
