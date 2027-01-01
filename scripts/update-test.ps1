@@ -13,14 +13,14 @@ $checker = 'src/core/UpdateChecker.cpp'
   Set-Content $checker -NoNewline
 
 function Build($to) {
-  cmake -B build/test -S . -G Ninja -DCMAKE_BUILD_TYPE=Release -DBYTEON_BUILD_SETUP=OFF | Out-Null
-  cmake --build build/test --parallel --target ByteOn ByteOnUninstall ByteOnPacker
+  cmake -B build -S . -G Ninja -DCMAKE_BUILD_TYPE=Release -DBYTEON_BUILD_SETUP=OFF | Out-Null
+  cmake --build build --parallel --target ByteOn ByteOnUninstall ByteOnPacker
   New-Item -ItemType Directory -Force $to | Out-Null
-  Copy-Item build/test/ByteOn.exe, build/test/ByteOnUninstall.exe, LICENSE $to
-  build/test/ByteOnPacker.exe $to build/test/payload.bin
-  cmake -B build/test -S . -DBYTEON_BUILD_SETUP=ON | Out-Null
-  cmake --build build/test --target ByteOnSetup
-  Copy-Item build/test/ByteOnSetup.exe "$to-setup.exe"
+  Copy-Item build/ByteOn.exe, build/ByteOnUninstall.exe, LICENSE $to
+  build/ByteOnPacker.exe $to build/payload.bin
+  cmake -B build -S . -DBYTEON_BUILD_SETUP=ON | Out-Null
+  cmake --build build --target ByteOnSetup
+  Copy-Item build/ByteOnSetup.exe "$to-setup.exe"
 }
 Build "$work/old"
 $parts = $new.Split('.')
