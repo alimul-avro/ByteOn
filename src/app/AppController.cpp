@@ -24,6 +24,7 @@ constexpr const wchar_t* kHostWndClass = L"ByteOnAppCoordinatorClass";
 constexpr UINT WM_BYTEON_ALERT = WM_APP + 2;
 constexpr UINT WM_BYTEON_UPDATE_RESULT = WM_APP + 3;
 constexpr UINT WM_BYTEON_TOAST = WM_APP + 12;
+constexpr UINT_PTR kUpdateTimer = 77;
 
 enum HotkeyId : int {
     HkShowDashboard = 101,
@@ -74,7 +75,6 @@ bool AppController::Initialize(HINSTANCE hInst, bool startMinimized, int initial
     }
     config_ = safeMode_ ? AppConfig{} : AppConfig::LoadFromFile(configPath_);
     if (safeMode_) {
-        config_.general.checkUpdates = false;
         config_.general.startWithWindows = false;
         config_.general.cleanTempOnStart = false;
         config_.general.startMinimized = false;
@@ -83,6 +83,17 @@ bool AppController::Initialize(HINSTANCE hInst, bool startMinimized, int initial
     config_.general.startWithWindows = regEnabled;
     if (regEnabled && !hasExistingConfig) {
         config_.general.startMinimized = StartupManager::IsMinimizedFlagSet();
+    }
+    updates_.Load(config_.general.checkUpdates);
+    if (!UpdateChecker::IsNewerVersion(updates_.ready, BYTEON_VERSION_UTF8)) {
+        ForgetUpdate();
+    } else if (!safeMode_ && updates_.automatic && updates_.tried != updates_.ready &&
+               LaunchInstaller(startMinimized ? L"/MINIMIZED" : L"/NOMINIMIZED")) {
+        return false; // The new version takes over.
+    } else {
+        updatePhase_ = UpdatePhase::Ready;
+        updateVersion_ = Utf8ToWide(updates_.ready);
+        updateInstallerPath_ = (UpdateChecker::UpdateDownloadDir() / UpdateChecker::SetupName(updates_.ready)).wstring();
     }
     if (forceFloating) config_.floating.enabled = true;
     Logger::Instance().SetLevel(static_cast<LogLevel>(std::clamp(config_.advanced.logLevel, 0, 3)));
@@ -236,6 +247,9 @@ bool AppController::Initialize(HINSTANCE hInst, bool startMinimized, int initial
     ds.onExportDiagnostics = [this]() { ExportDiagnostics(); };
     ds.onRequestProcessRefresh = [this]() { monitoring_.RequestImmediateSample(); };
     ds.onCheckUpdates = [this]() { StartUpdateCheck(true); };
+    ds.onSetInternet = [this](bool on) { SetInternet(on); };
+    ds.onSetAutoUpdate = [this](bool on) { SetAutoUpdate(on); };
+    ShowUpdateSwitches();
     ds.onExportAllSettings = [this]() { ExportAllSettings(); };
     ds.onExportAlertHistory = [this]() { ExportAlertHistory(); };
     ds.onImportAllSettings = [this]() { ImportAllSettings(); };
@@ -269,9 +283,7 @@ bool AppController::Initialize(HINSTANCE hInst, bool startMinimized, int initial
         EmptyTempNow();
     }
 
-    if (config_.general.checkUpdates) {
-        StartUpdateCheck(false);
-    }
+    if (!safeMode_) SetTimer(hostHwnd_, kUpdateTimer, 3000, nullptr);
 
     return true;
 }
@@ -321,6 +333,11 @@ void AppController::Shutdown() {
     if (hostHwnd_) {
         DestroyWindow(hostHwnd_);
         hostHwnd_ = nullptr;
+    }
+    // While Windows shuts down, the next start installs the update instead.
+    if (!sessionEnding_ && !safeMode_ && !installerLaunched_ && updates_.automatic &&
+        !updates_.ready.empty() && updates_.tried != updates_.ready) {
+        LaunchInstaller(L"/NOSTART");
     }
     LOG_INFO("App", "ByteOn shutdown complete");
 }
@@ -829,6 +846,10 @@ LRESULT AppController::HandleHostMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         return 0;
     }
 
+    case WM_TIMER:
+        if (wParam == kUpdateTimer) OnUpdateTimer();
+        return 0;
+
     case WM_BYTEON_UPDATE_RESULT:
         HandleUpdateCheckResult();
         return 0;
@@ -881,10 +902,113 @@ LRESULT AppController::HandleHostMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         return TRUE;
 
     case WM_ENDSESSION:
+        sessionEnding_ = wParam != 0;
         if (wParam) Shutdown();
         return 0;
     }
     return DefWindowProcW(hostHwnd_, msg, wParam, lParam);
+}
+
+void AppController::OnUpdateTimer() {
+    SetTimer(hostHwnd_, kUpdateTimer, updates_.internet < 0 ? 3000 : 3600 * 1000, nullptr);
+    if (updates_.internet < 0) {
+        // The one question about internet access, asked while the Dashboard is open.
+        const HWND owner = dashboardWnd_.GetHwnd();
+        if (askingInternet_ || !owner || !IsWindowVisible(owner) || IsIconic(owner)) return;
+        askingInternet_ = true;
+        const bool yes = MessageBoxW(owner,
+            L"May ByteOn go online for updates?\n\n"
+            L"It contacts only GitHub and never sends your data. You can change this in Settings at any time.",
+            L"ByteOn Updates", MB_YESNO | MB_ICONQUESTION) == IDYES;
+        askingInternet_ = false;
+        if (!shuttingDown_) SetInternet(yes);
+        return;
+    }
+    if (updates_.internet != 1 || !updates_.automatic || !updates_.ready.empty()) return;
+    // A clock that was set back must not stop the checks.
+    const int64_t since = static_cast<int64_t>(std::time(nullptr)) - updates_.checked;
+    if (since >= 0 && since < 23 * 3600) return;
+    StartUpdateCheck(false);
+}
+
+void AppController::ShowUpdateSwitches() {
+    auto& ds = dashboardWnd_.State();
+    ds.internetOn = updates_.internet == 1;
+    ds.autoUpdateOn = updates_.internet == 1 && updates_.automatic;
+}
+
+void AppController::SetInternet(bool on) {
+    updates_.internet = on ? 1 : 0;
+    updates_.Save();
+    if (!on) updateCancel_.store(true);
+    ShowUpdateSwitches();
+    dashboardWnd_.State().statusBanner = on ? L"Internet access is on, for updates only." : L"Internet access is off.";
+    dashboardWnd_.RefreshState();
+    if (on) OnUpdateTimer();
+}
+
+void AppController::SetAutoUpdate(bool on) {
+    if (updates_.internet != 1) {
+        dashboardWnd_.State().statusBanner = L"Turn on Internet Access first.";
+    } else {
+        updates_.automatic = on;
+        updates_.Save();
+        dashboardWnd_.State().statusBanner = on ? L"Automatic updates are on." : L"Automatic updates are off.";
+    }
+    ShowUpdateSwitches();
+    dashboardWnd_.RefreshState();
+    if (on) OnUpdateTimer();
+}
+
+bool AppController::AllowInternet() {
+    if (updates_.internet == 1) return true;
+    if (MessageBoxW(dashboardWnd_.GetHwnd(), L"ByteOn asks GitHub for a new version.\n\nInternet access is off. Turn it on?",
+            L"ByteOn Updates", MB_YESNO | MB_ICONQUESTION) != IDYES) return false;
+    updates_.internet = 1;
+    updates_.Save();
+    ShowUpdateSwitches();
+    return true;
+}
+
+// Removes the download and keeps the settings.
+void AppController::ForgetUpdate() {
+    if (!updates_.ready.empty()) {
+        updates_.ready.clear();
+        updates_.Save();
+    }
+    std::error_code ec;
+    for (const auto& entry : std::filesystem::directory_iterator(UpdateChecker::UpdateDownloadDir(), ec)) {
+        std::error_code rec;
+        if (entry.path().filename() != UpdateState::File().filename()) std::filesystem::remove(entry.path(), rec);
+    }
+}
+
+// Starts the new version's setup, which waits for ByteOn to end and then replaces its files.
+bool AppController::LaunchInstaller(const std::wstring& options) {
+    const auto folder = UpdateChecker::UpdateDownloadDir();
+    const std::wstring name = UpdateChecker::SetupName(updates_.ready);
+    const auto sums = ReadTextFileUtf8(folder / L"SHA256SUMS.txt");
+    const std::string hash = sums ? UpdateChecker::SignedHash(*sums, name) : std::string();
+    if (hash.empty() || UpdateChecker::FileHash(folder / name) != hash) return false;
+
+    const auto own = GetExecutableDir();
+    const auto probe = own / L"update-probe.tmp";
+    HANDLE file = CreateFileW(probe.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_FLAG_DELETE_ON_CLOSE, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return false;
+    CloseHandle(file);
+
+    // Each version is tried once by itself, so that a problem can't come back every time.
+    updates_.tried = updates_.ready;
+    updates_.Save();
+    std::wstring line = L"\"" + (folder / name).wstring() + L"\" /UPDATE /WAIT=" + std::to_wstring(GetCurrentProcessId()) +
+        L" \"/D=" + own.wstring() + L"\" " + options;
+    STARTUPINFOW si{};
+    si.cb = sizeof(si);
+    PROCESS_INFORMATION pi{};
+    if (!CreateProcessW((folder / name).c_str(), line.data(), nullptr, nullptr, FALSE, 0, nullptr, folder.c_str(), &si, &pi)) return false;
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return installerLaunched_ = true;
 }
 
 void AppController::StartUpdateCheck(bool userInitiated) {
@@ -897,6 +1021,7 @@ void AppController::StartUpdateCheck(bool userInitiated) {
         if (userInitiated) PromptInstallReadyUpdate();
         return;
     }
+    if (updates_.internet != 1 && !(userInitiated && AllowInternet())) return;
     if (updateCheckRunning_.exchange(true)) {
         if (userInitiated) {
             dashboardWnd_.State().statusBanner = L"An update check is already running.";
@@ -925,16 +1050,11 @@ void AppController::StartUpdateCheck(bool userInitiated) {
     const std::string skippedTag = config_.general.skippedUpdateTag;
     updateThread_ = std::thread([this, userInitiated, includePrerelease, skippedTag]() {
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
-        if (!userInitiated) {
-            for (int i = 0; i < 30 && !shuttingDown_ && !updateCancel_.load(); ++i) {
-                std::this_thread::sleep_for(std::chrono::milliseconds(100));
-            }
-        }
         if (shuttingDown_ || updateCancel_.load()) {
             updateCheckRunning_.store(false);
             return;
         }
-        ReleaseUpdateInfo res = UpdateChecker::CheckLatestGitHubRelease("alimul-avro", "ByteOn", BYTEON_VERSION_UTF8, includePrerelease);
+        ReleaseUpdateInfo res = UpdateChecker::CheckLatestGitHubRelease(BYTEON_VERSION_UTF8, includePrerelease);
         if (shuttingDown_ || updateCancel_.load()) {
             updateCheckRunning_.store(false);
             return;
@@ -977,22 +1097,27 @@ void AppController::StartUpdateCheck(bool userInitiated) {
             return;
         }
 
+        auto fail = [&](const std::wstring& why) {
+            {
+                std::lock_guard<std::mutex> lk(updateMutex_);
+                updatePhase_ = updateCancel_.load() ? UpdatePhase::Idle : UpdatePhase::Error;
+                updateError_ = why;
+            }
+            updateCheckRunning_.store(false);
+            postResult();
+        };
         const std::wstring tagW = Utf8ToWide(res.latestTag);
-        const std::wstring fileName = UpdateChecker::InstallerFileName(res.latestTag, res.assetName);
+        const std::wstring fileName = UpdateChecker::SetupName(res.latestTag);
+        if (res.assetUrl.empty() || res.sumsUrl.empty()) return fail(L"The new version is not complete yet. Try again later.");
+        std::string sums;
+        std::wstring sumsErr;
+        if (!UpdateChecker::ReadUrl(res.sumsUrl, sums, sumsErr)) return fail(sumsErr);
+        const std::string hash = UpdateChecker::SignedHash(sums, fileName);
+        if (hash.empty()) return fail(L"The new version isn't signed by the ByteOn project, so it isn't installed.");
         const std::wstring localPath = (UpdateChecker::UpdateDownloadDir() / fileName).wstring();
-        const bool installerCached = UpdateChecker::IsInstallerReady(localPath, res.assetSize);
+        const bool installerCached = UpdateChecker::FileHash(localPath) == hash;
 
         if (!installerCached) {
-            if (res.assetUrl.empty()) {
-                {
-                    std::lock_guard<std::mutex> lk(updateMutex_);
-                    updatePhase_ = UpdatePhase::Error;
-                    updateError_ = L"No installer is attached to the latest release.";
-                }
-                updateCheckRunning_.store(false);
-                postResult();
-                return;
-            }
             {
                 std::lock_guard<std::mutex> lk(updateMutex_);
                 updatePhase_ = UpdatePhase::Downloading;
@@ -1025,26 +1150,22 @@ void AppController::StartUpdateCheck(bool userInitiated) {
                 updateCheckRunning_.store(false);
                 return;
             }
-            if (!ok || !UpdateChecker::IsInstallerReady(localPath, res.assetSize)) {
-                {
-                    std::lock_guard<std::mutex> lk(updateMutex_);
-                    if (updateCancel_.load()) {
-                        updatePhase_ = UpdatePhase::Idle;
-                    } else {
-                        updatePhase_ = UpdatePhase::Error;
-                        updateError_ = dlErr.empty() ? L"Update download failed." : dlErr;
-                    }
-                }
-                updateCheckRunning_.store(false);
-                postResult();
-                return;
+            if (!ok) return fail(dlErr.empty() ? L"Update download failed." : dlErr);
+            if (UpdateChecker::FileHash(localPath) != hash) {
+                std::error_code rmEc;
+                std::filesystem::remove(localPath, rmEc);
+                return fail(L"The download is damaged, so it isn't installed.");
             }
+        }
+        if (!WriteTextFileUtf8Atomic(UpdateChecker::UpdateDownloadDir() / L"SHA256SUMS.txt", sums)) {
+            return fail(L"The update can't be saved on this PC.");
         }
 
         {
             std::lock_guard<std::mutex> lk(updateMutex_);
             updatePhase_ = UpdatePhase::Ready;
             updateVersion_ = tagW;
+            updateNotes_ = res.notes;
             updateInstallerPath_ = localPath;
             if (updateTotal_ > 0) updateDownloaded_ = updateTotal_;
         }
@@ -1086,6 +1207,8 @@ void AppController::HandleUpdateCheckResult() {
         break;
     }
     case UpdatePhase::UpToDate:
+        updates_.checked = static_cast<int64_t>(std::time(nullptr));
+        updates_.Save();
         if (userInit) {
             ds.statusBanner = skipped
                 ? (L"Version " + version + L" was skipped. Check again after the next release.")
@@ -1103,7 +1226,19 @@ void AppController::HandleUpdateCheckResult() {
     case UpdatePhase::Ready:
         ds.statusBanner = L"ByteOn " + version + L" is ready to install.";
         dashboardWnd_.RefreshState();
-        PromptInstallReadyUpdate();
+        updates_.checked = static_cast<int64_t>(std::time(nullptr));
+        updates_.ready = WideToUtf8(version[0] == L'v' ? version.substr(1) : version);
+        {
+            std::lock_guard<std::mutex> lk(updateMutex_);
+            updates_.notes = updateNotes_;
+        }
+        updates_.Save();
+        if (userInit) {
+            PromptInstallReadyUpdate();
+        } else {
+            trayIcon_.ShowBalloonAlert(L"ByteOn update ready", L"ByteOn " + version + (updates_.automatic
+                ? L" installs when ByteOn closes or starts again." : L" is ready. Click Check for Updates to install it."));
+        }
         break;
     default:
         break;
@@ -1128,13 +1263,12 @@ void AppController::PromptInstallReadyUpdate() {
         return;
     }
 
-    trayIcon_.ShowBalloonAlert(L"ByteOn update ready",
-        L"ByteOn " + version + L" was downloaded and is ready to install.");
-
     const HWND dashHwnd = dashboardWnd_.GetHwnd();
     const HWND owner = (dashHwnd && IsWindowVisible(dashHwnd)) ? dashHwnd : nullptr;
+    std::wstring notes = Utf8ToWide(updates_.notes);
+    if (notes.size() > 1500) notes = notes.substr(0, 1500) + L"...";
     const std::wstring prompt = L"ByteOn " + version +
-        L" has been downloaded in the background and is ready to install.\n\n"
+        L" is ready to install.\n\n" + (notes.empty() ? std::wstring() : L"What's new:\n" + notes + L"\n\n") +
         L"Yes: install now. ByteOn will close, install the update and start again.\n"
         L"No: install later from Check for Updates.\n"
         L"Cancel: skip this version.";
@@ -1143,7 +1277,9 @@ void AppController::PromptInstallReadyUpdate() {
         InstallReadyUpdate();
     } else if (choice == IDCANCEL) {
         config_.general.skippedUpdateTag = WideToUtf8(version);
+        draftConfig_.general.skippedUpdateTag = config_.general.skippedUpdateTag;
         config_.SaveToFile(configPath_);
+        ForgetUpdate();
         {
             std::lock_guard<std::mutex> lk(updateMutex_);
             updatePhase_ = UpdatePhase::Idle;
@@ -1170,9 +1306,8 @@ void AppController::InstallReadyUpdate() {
         return;
     }
     config_.SaveToFile(configPath_);
-    HINSTANCE result = ShellExecuteW(nullptr, L"open", path.c_str(), L"/S /NOMINIMIZED", nullptr, SW_SHOWNORMAL);
-    if (reinterpret_cast<INT_PTR>(result) <= 32) {
-        dashboardWnd_.State().statusBanner = L"Cannot start the update installer.";
+    if (!LaunchInstaller(L"/NOMINIMIZED")) {
+        dashboardWnd_.State().statusBanner = L"The update can't be installed here. Download it from GitHub instead.";
         dashboardWnd_.RefreshState();
         return;
     }

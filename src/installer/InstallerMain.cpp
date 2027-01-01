@@ -101,7 +101,7 @@ bool ExtractEmbeddedPayload(const std::filesystem::path& targetDir, uint64_t& to
     return true;
 }
 
-bool PerformInstall(const std::filesystem::path& installDir, bool startup, bool startMinimized, bool launchAfter, std::wstring& errOut) {
+bool PerformInstall(const std::filesystem::path& installDir, bool startup, bool startMinimized, bool launchAfter, std::wstring& errOut, bool silent = false) {
     TerminateRunningByteOn();
 
     uint64_t totalKb = 0;
@@ -125,7 +125,7 @@ bool PerformInstall(const std::filesystem::path& installDir, bool startup, bool 
             RegSetValueExW(hRun, kRunValueName, 0, REG_SZ,
                 reinterpret_cast<const BYTE*>(cmd.c_str()),
                 static_cast<DWORD>((cmd.size() + 1) * sizeof(wchar_t)));
-        } else {
+        } else if (!silent) { // An older ByteOn updates itself silently, and then the choice stays.
             RegDeleteValueW(hRun, kRunValueName);
         }
         RegCloseKey(hRun);
@@ -178,6 +178,68 @@ bool PerformInstall(const std::filesystem::path& installDir, bool startup, bool 
             installDir.c_str(), SW_SHOWNORMAL);
     }
     return true;
+}
+
+// Replaces the files of an installed or portable ByteOn and changes nothing else. When
+// anything fails, the old files stay.
+bool PerformUpdate(const std::filesystem::path& installDir, DWORD waitFor) {
+    if (HANDLE old = OpenProcess(SYNCHRONIZE, FALSE, waitFor)) {
+        const DWORD r = WaitForSingleObject(old, 60000);
+        CloseHandle(old);
+        if (r != WAIT_OBJECT_0) return false;
+    }
+    const auto with = [](const std::filesystem::path& p, const wchar_t* ending) { return std::filesystem::path(p.wstring() + ending); };
+    const auto move = [](const std::filesystem::path& from, const std::filesystem::path& to) {
+        // A virus scanner may hold a new file for a moment.
+        for (int i = 0; i < 20; ++i) {
+            if (MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING)) return true;
+            Sleep(100);
+        }
+        return false;
+    };
+    std::error_code ec;
+    const auto fresh = installDir / L".update";
+    std::filesystem::remove_all(fresh, ec);
+    uint64_t kb = 0;
+    bool ok = ExtractEmbeddedPayload(fresh, kb);
+    if (std::filesystem::exists(installDir / L"portable.flag", ec)) std::filesystem::remove(fresh / L"ByteOnUninstall.exe", ec);
+    std::vector<std::filesystem::path> files;
+    for (std::filesystem::recursive_directory_iterator i(fresh, ec), end; ok && !ec && i != end; i.increment(ec)) {
+        if (i->is_regular_file()) files.push_back(i->path().lexically_relative(fresh));
+    }
+    ok = ok && !ec && !files.empty();
+    size_t done = 0;
+    for (; ok && done < files.size(); ++done) {
+        const auto to = installDir / files[done];
+        std::filesystem::create_directories(to.parent_path(), ec);
+        const bool had = std::filesystem::exists(to, ec);
+        if (had && !move(to, with(to, L".old"))) {
+            ok = false;
+        } else if (!move(fresh / files[done], to)) {
+            if (had) move(with(to, L".old"), to);
+            ok = false;
+        }
+        if (!ok) break;
+    }
+    while (!ok && done > 0) {
+        const auto to = installDir / files[--done];
+        if (std::filesystem::exists(with(to, L".old"), ec)) move(with(to, L".old"), to);
+        else std::filesystem::remove(to, ec); // It is new in this version.
+    }
+    for (const auto& f : files) std::filesystem::remove(with(installDir / f, L".old"), ec);
+    std::filesystem::remove_all(fresh, ec);
+
+    HKEY key = nullptr;
+    if (ok && RegOpenKeyExW(HKEY_CURRENT_USER, kUninstallRegKey, 0, KEY_QUERY_VALUE | KEY_SET_VALUE, &key) == ERROR_SUCCESS) {
+        wchar_t where[MAX_PATH * 4]{};
+        DWORD size = sizeof(where);
+        if (RegGetValueW(key, nullptr, L"InstallLocation", RRF_RT_REG_SZ, nullptr, where, &size) == ERROR_SUCCESS &&
+            std::filesystem::equivalent(where, installDir, ec)) {
+            RegSetValueExW(key, L"DisplayVersion", 0, REG_SZ, reinterpret_cast<const BYTE*>(BYTEON_VERSION_WSTR), sizeof(BYTEON_VERSION_WSTR));
+        }
+        RegCloseKey(key);
+    }
+    return ok;
 }
 
 struct SetupUiState {
@@ -327,6 +389,8 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
     bool startup = false;
     bool startMinimized = true;
     bool noLaunch = false;
+    bool update = false;
+    DWORD waitFor = 0;
     std::filesystem::path installDir = GetDefaultInstallDir();
 
     for (int i = 1; i < argc; ++i) {
@@ -336,13 +400,26 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int) {
         else if (a == L"/MINIMIZED") startMinimized = true;
         else if (a == L"/NOMINIMIZED") startMinimized = false;
         else if (a == L"/NOSTART") noLaunch = true;
+        else if (a == L"/UPDATE") update = true;
+        else if (a.rfind(L"/WAIT=", 0) == 0) waitFor = std::wcstoul(a.c_str() + 6, nullptr, 10);
         else if (a.rfind(L"/D=", 0) == 0 && a.size() > 3) installDir = a.substr(3);
     }
     if (argv) LocalFree(argv);
 
+    if (update) {
+        const bool ok = PerformUpdate(installDir, waitFor);
+        // The new version, or the old one when the update failed.
+        if (!noLaunch) {
+            ShellExecuteW(nullptr, L"open", (installDir / L"ByteOn.exe").c_str(),
+                startMinimized ? L"--minimized" : nullptr, installDir.c_str(), SW_SHOWNORMAL);
+        }
+        CoUninitialize();
+        return ok ? 0 : 1;
+    }
+
     if (silent) {
         std::wstring err;
-        bool ok = PerformInstall(installDir, startup, startMinimized, !noLaunch, err);
+        bool ok = PerformInstall(installDir, startup, startMinimized, !noLaunch, err, true);
         CoUninitialize();
         return ok ? 0 : 1;
     }

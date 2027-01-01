@@ -899,6 +899,22 @@ int main(int argc, char** argv) {
               UpdateChecker::InstallerFileName("v1.2.0", L"ByteOn.1.2.0") == L"ByteOn.1.2.0.exe",
               "UpdateChecker builds safe installer file names for background downloads");
 
+        {
+            const char* key = "Z46M/bLCdZXDFC/pEH0bZmNslGtAdRzrqpe+9dWyFZSlnEHyLH2+UvbOxPlZW7vlcQMy3U3CpqvrJ45nVSdEzA==";
+            std::string list;
+            for (int i = 0; i < 32; ++i) list += "ab";
+            const std::string listed = list;
+            list += "  ByteOn-9.9.9-win64-setup.exe\n";
+            const std::string signature = "signature emdfetUBtK6aafooJji5rNC1Z/fQkJD7WAlv1pGVm2i8uZjiW6oFRMw6/uyhMp+XRhAIajE7M0dMYlp5t7TEiQ==\n";
+            const std::wstring setup = UpdateChecker::SetupName("v9.9.9");
+            Check(UpdateChecker::SignedHash(list + signature, setup, key) == listed &&
+                  UpdateChecker::SignedHash("x" + list + signature, setup, key).empty() &&
+                  UpdateChecker::SignedHash(list, setup, key).empty() &&
+                  UpdateChecker::SignedHash(list + signature, setup).empty() &&
+                  UpdateChecker::SignedHash(list + signature, UpdateChecker::SetupName("9.9.8"), key).empty(),
+                  "UpdateChecker accepts only a list that the project signed, for the right version");
+        }
+
         const auto tmpInstaller = std::filesystem::temp_directory_path() / L"byteon_update_ready_test.exe";
         {
             std::ofstream f(tmpInstaller, std::ios::binary);

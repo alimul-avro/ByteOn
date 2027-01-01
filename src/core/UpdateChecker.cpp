@@ -6,16 +6,83 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <bcrypt.h>
 #include <winhttp.h>
 
 #include <algorithm>
 #include <array>
 #include <filesystem>
+#include <fstream>
+#include <utility>
 #include <vector>
 
 namespace byteon {
 
 namespace {
+
+// scripts/update-test.ps1 replaces these two in its test builds.
+constexpr char kReleasesApi[] = "https://api.github.com/repos/alimul-avro/ByteOn/releases";
+constexpr char kPublicKey[] = "Ugtt1oFlJWZ/U8vLyrVUET4dC5CyaEzMbMRYBycFP1GQEi5tjryYgiPuvRxP8KVL6wFOi/n+rUmdGkyc5E05dg==";
+
+// Hashes with SHA-256 whatever `next` gives, until it gives nothing.
+bool Sha256(const std::function<bool(std::vector<UCHAR>&)>& next, std::array<UCHAR, 32>& out) {
+    BCRYPT_ALG_HANDLE alg = nullptr;
+    BCRYPT_HASH_HANDLE hash = nullptr;
+    bool ok = BCRYPT_SUCCESS(BCryptOpenAlgorithmProvider(&alg, BCRYPT_SHA256_ALGORITHM, nullptr, 0)) &&
+        BCRYPT_SUCCESS(BCryptCreateHash(alg, &hash, nullptr, 0, nullptr, 0, 0));
+    std::vector<UCHAR> part;
+    while (ok && next(part) && !part.empty()) {
+        ok = BCRYPT_SUCCESS(BCryptHashData(hash, part.data(), static_cast<ULONG>(part.size()), 0));
+    }
+    ok = ok && BCRYPT_SUCCESS(BCryptFinishHash(hash, out.data(), static_cast<ULONG>(out.size()), 0));
+    if (hash) BCryptDestroyHash(hash);
+    if (alg) BCryptCloseAlgorithmProvider(alg, 0);
+    return ok;
+}
+
+std::vector<UCHAR> FromBase64(std::string text) {
+    while (!text.empty() && (text.back() == '\n' || text.back() == ' ')) text.pop_back();
+    std::vector<UCHAR> out;
+    int bits = 0, count = 0;
+    for (char c : text) {
+        if (c == '=') break;
+        const int v = c >= 'A' && c <= 'Z' ? c - 'A' : c >= 'a' && c <= 'z' ? c - 'a' + 26
+            : c >= '0' && c <= '9' ? c - '0' + 52 : c == '+' ? 62 : c == '/' ? 63 : -1;
+        if (v < 0) return {};
+        bits = ((bits << 6) | v) & 0xFFFFFF;
+        count += 6;
+        if (count >= 8) {
+            count -= 8;
+            out.push_back(static_cast<UCHAR>((bits >> count) & 0xFF));
+        }
+    }
+    return out;
+}
+
+// An ECDSA P-256 signature over the SHA-256 of `text`.
+bool VerifySignature(const std::string& text, const std::vector<UCHAR>& signature, const std::vector<UCHAR>& key) {
+    if (signature.size() != 64 || key.size() != 64) return false;
+    std::array<UCHAR, 32> digest{};
+    bool first = true;
+    if (!Sha256([&](std::vector<UCHAR>& part) {
+            part.assign(text.begin(), text.end());
+            return std::exchange(first, false);
+        }, digest)) return false;
+    std::vector<UCHAR> blob(sizeof(BCRYPT_ECCKEY_BLOB));
+    auto* head = reinterpret_cast<BCRYPT_ECCKEY_BLOB*>(blob.data());
+    head->dwMagic = BCRYPT_ECDSA_PUBLIC_P256_MAGIC;
+    head->cbKey = 32;
+    blob.insert(blob.end(), key.begin(), key.end());
+    BCRYPT_ALG_HANDLE alg = nullptr;
+    BCRYPT_KEY_HANDLE handle = nullptr;
+    const bool ok = BCRYPT_SUCCESS(BCryptOpenAlgorithmProvider(&alg, BCRYPT_ECDSA_P256_ALGORITHM, nullptr, 0)) &&
+        BCRYPT_SUCCESS(BCryptImportKeyPair(alg, nullptr, BCRYPT_ECCPUBLIC_BLOB, &handle, blob.data(), static_cast<ULONG>(blob.size()), 0)) &&
+        BCRYPT_SUCCESS(BCryptVerifySignature(handle, nullptr, digest.data(), static_cast<ULONG>(digest.size()),
+            const_cast<PUCHAR>(signature.data()), static_cast<ULONG>(signature.size()), 0));
+    if (handle) BCryptDestroyKey(handle);
+    if (alg) BCryptCloseAlgorithmProvider(alg, 0);
+    return ok;
+}
 
 std::array<int, 3> ParseSemVer(const std::string& raw) {
     std::string s = raw;
@@ -53,73 +120,12 @@ std::wstring SanitizeFileName(const std::wstring& raw) {
     return out;
 }
 
-bool WinHttpGetString(const std::wstring& host, const std::wstring& path, std::string& bodyOut, std::wstring& errOut) {
-    HINTERNET hSession = WinHttpOpen(L"ByteOn-Updater/1.0", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
-        WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
-    if (!hSession) {
-        errOut = L"WinHttpOpen failed.";
-        return false;
-    }
-
-    WinHttpSetTimeouts(hSession, 5000, 6000, 6000, 10000);
-    HINTERNET hConnect = WinHttpConnect(hSession, host.c_str(), INTERNET_DEFAULT_HTTPS_PORT, 0);
-    if (!hConnect) {
-        WinHttpCloseHandle(hSession);
-        errOut = L"Unable to connect to GitHub.";
-        return false;
-    }
-
-    HINTERNET hRequest = WinHttpOpenRequest(hConnect, L"GET", path.c_str(),
-        nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
-    if (!hRequest) {
-        WinHttpCloseHandle(hConnect);
-        WinHttpCloseHandle(hSession);
-        errOut = L"WinHttpOpenRequest failed.";
-        return false;
-    }
-
-    const wchar_t* headers = L"Accept: application/vnd.github+json\r\n";
-    BOOL ok = WinHttpSendRequest(hRequest, headers, static_cast<DWORD>(-1),
-        WINHTTP_NO_REQUEST_DATA, 0, 0, 0);
-    if (ok) ok = WinHttpReceiveResponse(hRequest, nullptr);
-
-    DWORD statusCode = 0;
-    DWORD statusLen = sizeof(statusCode);
-    if (ok) {
-        WinHttpQueryHeaders(hRequest, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
-            WINHTTP_HEADER_NAME_BY_INDEX, &statusCode, &statusLen, WINHTTP_NO_HEADER_INDEX);
-    }
-
-    if (!ok || statusCode < 200 || statusCode >= 300) {
-        WinHttpCloseHandle(hRequest);
-        WinHttpCloseHandle(hConnect);
-        WinHttpCloseHandle(hSession);
-        errOut = L"GitHub API returned HTTP " + std::to_wstring(statusCode);
-        return false;
-    }
-
-    bodyOut.clear();
-    DWORD avail = 0;
-    while (WinHttpQueryDataAvailable(hRequest, &avail) && avail > 0) {
-        std::vector<char> buf(avail);
-        DWORD readBytes = 0;
-        if (WinHttpReadData(hRequest, buf.data(), avail, &readBytes) && readBytes > 0) {
-            bodyOut.append(buf.data(), readBytes);
-        } else {
-            break;
-        }
-    }
-
-    WinHttpCloseHandle(hRequest);
-    WinHttpCloseHandle(hConnect);
-    WinHttpCloseHandle(hSession);
-    return !bodyOut.empty();
-}
-
 void FillReleaseInfo(const JsonValue& rel, ReleaseUpdateInfo& info, const std::string& currentVersion) {
     info.latestTag = rel.Get("tag_name").AsString();
     info.releaseUrl = Utf8ToWide(rel.Get("html_url").AsString());
     info.available = UpdateChecker::IsNewerVersion(info.latestTag, currentVersion);
+    info.notes = rel.Get("body").AsString("");
+    info.sumsUrl.clear();
     info.assetUrl.clear();
     info.assetName.clear();
     info.assetSize = 0;
@@ -127,8 +133,8 @@ void FillReleaseInfo(const JsonValue& rel, ReleaseUpdateInfo& info, const std::s
         for (const auto& asset : rel.Get("assets").AsArray()) {
             const std::string name = asset.Get("name").AsString();
             const std::string url = asset.Get("browser_download_url").AsString();
-            if (name.find("setup.exe") != std::string::npos ||
-                (info.assetUrl.empty() && name.size() > 4 && name.substr(name.size() - 4) == ".exe")) {
+            if (name == "SHA256SUMS.txt") info.sumsUrl = Utf8ToWide(url);
+            if (info.available && Utf8ToWide(name) == UpdateChecker::SetupName(info.latestTag)) {
                 info.assetName = Utf8ToWide(name);
                 info.assetUrl = Utf8ToWide(url);
                 const auto& sizeVal = asset.Get("size");
@@ -139,6 +145,117 @@ void FillReleaseInfo(const JsonValue& rel, ReleaseUpdateInfo& info, const std::s
 }
 
 } // namespace
+
+std::filesystem::path UpdateState::File() {
+    return UpdateChecker::UpdateDownloadDir() / L"state.json";
+}
+
+void UpdateState::Load(bool automaticBefore) {
+    automatic = automaticBefore;
+    const auto text = ReadTextFileUtf8(File());
+    const auto v = text ? JsonValue::Parse(*text) : std::nullopt;
+    if (!v || !v->IsObject()) return;
+    internet = v->Get("internet").AsInt(-1);
+    automatic = v->Get("automatic").AsBool(automaticBefore);
+    checked = static_cast<int64_t>(v->Get("checked").AsDouble(0.0));
+    ready = v->Get("ready").AsString("");
+    tried = v->Get("tried").AsString("");
+    notes = v->Get("notes").AsString("");
+}
+
+void UpdateState::Save() const {
+    JsonValue v = JsonValue::MakeObject();
+    v.Set("internet", internet);
+    v.Set("automatic", automatic);
+    v.Set("checked", static_cast<double>(checked));
+    v.Set("ready", ready);
+    v.Set("tried", tried);
+    v.Set("notes", notes);
+    std::error_code ec;
+    std::filesystem::create_directories(UpdateChecker::UpdateDownloadDir(), ec);
+    WriteTextFileUtf8Atomic(File(), v.Dump(2));
+}
+
+std::wstring UpdateChecker::SetupName(const std::string& version) {
+    const std::string plain = !version.empty() && version[0] == 'v' ? version.substr(1) : version;
+    return L"ByteOn-" + SanitizeFileName(Utf8ToWide(plain)) + L"-win64-setup.exe";
+}
+
+std::string UpdateChecker::FileHash(const std::filesystem::path& path) {
+    std::ifstream file(path, std::ios::binary);
+    std::array<UCHAR, 32> digest{};
+    if (!file.is_open() || !Sha256([&](std::vector<UCHAR>& part) {
+            part.resize(1 << 16);
+            file.read(reinterpret_cast<char*>(part.data()), static_cast<std::streamsize>(part.size()));
+            part.resize(static_cast<size_t>(file.gcount()));
+            return true;
+        }, digest)) return {};
+    std::string out;
+    for (const UCHAR b : digest) {
+        out += "0123456789abcdef"[b >> 4];
+        out += "0123456789abcdef"[b & 15];
+    }
+    return out;
+}
+
+std::string UpdateChecker::SignedHash(const std::string& sums, const std::wstring& fileName, const char* publicKey) {
+    std::string text;
+    for (const char c : sums) if (c != '\r') text += c;
+    const std::string mark = "\nsignature ";
+    const size_t at = text.rfind(mark);
+    if (at == std::string::npos) return {};
+    const std::string list = text.substr(0, at + 1);
+    if (!VerifySignature(list, FromBase64(text.substr(at + mark.size())), FromBase64(publicKey ? publicKey : kPublicKey))) return {};
+    const std::string ending = "  " + WideToUtf8(fileName);
+    for (size_t start = 0; start < list.size();) {
+        const size_t end = list.find('\n', start);
+        const std::string line = list.substr(start, end - start);
+        if (line.size() == 64 + ending.size() && line.substr(64) == ending) return line.substr(0, 64);
+        start = end + 1;
+    }
+    return {};
+}
+
+bool UpdateChecker::ReadUrl(const std::wstring& url, std::string& bodyOut, std::wstring& errOut) {
+    bodyOut.clear();
+    errOut = L"The update can't be downloaded now.";
+    URL_COMPONENTS uc{};
+    uc.dwStructSize = sizeof(uc);
+    wchar_t host[256]{};
+    wchar_t path[4096]{};
+    uc.lpszHostName = host;
+    uc.dwHostNameLength = static_cast<DWORD>(std::size(host));
+    uc.lpszUrlPath = path;
+    uc.dwUrlPathLength = static_cast<DWORD>(std::size(path));
+    if (!WinHttpCrackUrl(url.c_str(), static_cast<DWORD>(url.size()), 0, &uc)) return false;
+    HINTERNET session = WinHttpOpen(L"ByteOn-Updater", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+        WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    if (session) WinHttpSetTimeouts(session, 5000, 10000, 10000, 30000);
+    HINTERNET connection = session ? WinHttpConnect(session, host, uc.nPort, 0) : nullptr;
+    HINTERNET request = connection ? WinHttpOpenRequest(connection, L"GET", path, nullptr, WINHTTP_NO_REFERER,
+        WINHTTP_DEFAULT_ACCEPT_TYPES, uc.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0) : nullptr;
+    bool ok = request && WinHttpSendRequest(request, L"Accept: application/json, */*\r\n", static_cast<DWORD>(-1),
+        WINHTTP_NO_REQUEST_DATA, 0, 0, 0) && WinHttpReceiveResponse(request, nullptr);
+    DWORD status = 0;
+    DWORD size = sizeof(status);
+    if (ok) {
+        WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+            WINHTTP_HEADER_NAME_BY_INDEX, &status, &size, WINHTTP_NO_HEADER_INDEX);
+        ok = status == 200;
+        if (!ok) errOut = L"GitHub answered with HTTP " + std::to_wstring(status) + L".";
+    }
+    while (ok) {
+        char part[8192];
+        DWORD got = 0;
+        ok = WinHttpReadData(request, part, sizeof(part), &got) && bodyOut.size() < 16 * 1024 * 1024;
+        if (got == 0) break;
+        bodyOut.append(part, got);
+    }
+    if (request) WinHttpCloseHandle(request);
+    if (connection) WinHttpCloseHandle(connection);
+    if (session) WinHttpCloseHandle(session);
+    return ok && !bodyOut.empty();
+}
 
 std::filesystem::path UpdateChecker::UpdateDownloadDir() {
     return GetAppDataDir() / L"updates";
@@ -176,15 +293,12 @@ bool UpdateChecker::IsNewerVersion(const std::string& latestTag, const std::stri
 }
 
 ReleaseUpdateInfo UpdateChecker::CheckLatestGitHubRelease(
-    const std::string& owner,
-    const std::string& repo,
     const std::string& currentVersion,
     bool includePrerelease) {
     ReleaseUpdateInfo info;
     if (includePrerelease) {
         std::string jsonBody;
-        const std::wstring listPath = Utf8ToWide("/repos/" + owner + "/" + repo + "/releases?per_page=10");
-        if (!WinHttpGetString(L"api.github.com", listPath, jsonBody, info.error)) {
+        if (!ReadUrl(Utf8ToWide(std::string(kReleasesApi) + "?per_page=10"), jsonBody, info.error)) {
             return info;
         }
         auto parsedList = JsonValue::Parse(jsonBody);
@@ -202,9 +316,8 @@ ReleaseUpdateInfo UpdateChecker::CheckLatestGitHubRelease(
         return info;
     }
 
-    std::wstring path = Utf8ToWide("/repos/" + owner + "/" + repo + "/releases/latest");
     std::string jsonBody;
-    if (!WinHttpGetString(L"api.github.com", path, jsonBody, info.error)) {
+    if (!ReadUrl(Utf8ToWide(std::string(kReleasesApi) + "/latest"), jsonBody, info.error)) {
         return info;
     }
 

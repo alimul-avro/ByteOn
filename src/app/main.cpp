@@ -154,7 +154,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int) {
     AppController app;
     if (!app.Initialize(hInstance, startMinimized, pageOverride, forceFloating, safeMode)) {
         CoUninitialize();
-        return 1;
+        return app.InstallerLaunched() ? 0 : 1;
     }
 
     int rc = app.RunMessageLoop();
