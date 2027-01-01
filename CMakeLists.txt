@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(ByteOn VERSION 1.5.0 LANGUAGES CXX RC)
+project(ByteOn VERSION 1.6.0 LANGUAGES CXX RC)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -88,6 +88,7 @@ target_link_libraries(byteon_core PUBLIC
     uxtheme
     windowscodecs
     winhttp
+    bcrypt
 )
 
 if(MINGW)

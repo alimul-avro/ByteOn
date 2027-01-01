@@ -99,6 +99,10 @@ struct DashboardState {
     std::function<void()> onExportDiagnostics;
     std::function<void()> onRequestProcessRefresh;
     std::function<void()> onCheckUpdates;
+    std::function<void(bool)> onSetInternet;
+    std::function<void(bool)> onSetAutoUpdate;
+    bool internetOn = false;
+    bool autoUpdateOn = false;
     std::function<void()> onExportAllSettings;
     std::function<void()> onExportAlertHistory;
     std::function<void()> onImportAllSettings;

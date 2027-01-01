@@ -787,7 +787,7 @@ float DashboardPages::RenderSettings(ID2D1RenderTarget* rt, float x, float y, fl
     auto changed = [&]() { if (st.onConfigChanged) st.onConfigChanged(); };
 
     if (st.settingsTab == SettingsSubTab::General) {
-        D2D1_RECT_F card = D2D1::RectF(x, curY, x + w, curY + 336.0f);
+        D2D1_RECT_F card = D2D1::RectF(x, curY, x + w, curY + 528.0f);
         UiToolkit::DrawCard(rt, card, st.activeTheme);
         float gy = curY + 14.0f;
         if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 16, gy, x + w - 16, gy + 36),
@@ -823,11 +823,19 @@ float DashboardPages::RenderSettings(ID2D1RenderTarget* rt, float x, float y, fl
         }
         gy += 42.0f;
         if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 16, gy, x + w - 210, gy + 36),
-                L"Automatic Updates", L"Check on startup, download in the background, and ask before installing",
-                st.config->general.checkUpdates, st.activeTheme, st.config->typography, in)) changed();
+                L"Internet Access", L"Off: ByteOn never goes online. On: it contacts only GitHub, for updates only",
+                st.internetOn, st.activeTheme, st.config->typography, in)) {
+            if (st.onSetInternet) st.onSetInternet(st.internetOn);
+        }
         if (UiToolkit::DrawButton(rt, D2D1::RectF(x + w - 196, gy + 3, x + w - 16, gy + 33),
                 L"Check for Updates", st.activeTheme, st.config->typography, in, true, false, false, 8.6f)) {
             if (st.onCheckUpdates) st.onCheckUpdates();
+        }
+        gy += 42.0f;
+        if (UiToolkit::DrawToggle(rt, D2D1::RectF(x + 16, gy, x + w - 16, gy + 36),
+                L"Update Automatically", L"Look once a day and install when ByteOn closes or starts again",
+                st.autoUpdateOn, st.activeTheme, st.config->typography, in)) {
+            if (st.onSetAutoUpdate) st.onSetAutoUpdate(st.autoUpdateOn);
         }
         gy += 42.0f;
         auto& gen = st.config->general;
@@ -876,7 +884,7 @@ float DashboardPages::RenderSettings(ID2D1RenderTarget* rt, float x, float y, fl
                 changed();
             }
         }
-        return curY + 500.0f;
+        return curY + 542.0f;
     }
 
     if (st.settingsTab == SettingsSubTab::Fonts) {

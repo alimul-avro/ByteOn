@@ -1,7 +1,23 @@
-# ByteOn – System Monitor v1.5.0 Release Notes
+# ByteOn – System Monitor v1.6.0 Release Notes
 
 **Tagline:** *Every Byte. Every Detail.*
 **Target Platform:** Windows 10 & Windows 11 (x64)
+
+---
+
+## What's New in v1.6.0
+
+### Added
+- **Internet Access switch:** ByteOn makes no connection until you allow it, and contacts only GitHub, for updates only. Change it any time in Settings > General.
+- **Update Automatically switch:** ByteOn looks for a new version once a day and installs it when it closes, or at its next start after Windows was shut down. Your settings and **Start with Windows** stay as they are.
+- **What's new:** The update prompt shows what changed.
+- Portable copies now update in place too.
+
+### Security
+- Updates are installed only when they are signed with the project's own key. A failed update leaves the old version in place.
+
+### Fixed
+- Updating no longer turns off **Start with Windows**.
 
 ---
 

@@ -35,6 +35,7 @@ public:
     bool Initialize(HINSTANCE hInst, bool startMinimized, int initialPageOverride = -1, bool forceFloating = false, bool safeMode = false);
     int RunMessageLoop();
     void Shutdown();
+    bool InstallerLaunched() const { return installerLaunched_; }
 
 private:
     static LRESULT CALLBACK HostWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
@@ -53,6 +54,13 @@ private:
     void HandleUpdateCheckResult();
     void PromptInstallReadyUpdate();
     void InstallReadyUpdate();
+    void OnUpdateTimer();
+    bool AllowInternet();
+    void SetInternet(bool on);
+    void SetAutoUpdate(bool on);
+    void ShowUpdateSwitches();
+    void ForgetUpdate();
+    bool LaunchInstaller(const std::wstring& options);
     void ExportAllSettings();
     void ExportAlertHistory();
     void ImportAllSettings();
@@ -103,11 +111,16 @@ private:
     bool safeMode_ = false;
     int lastSummaryDay_ = -1;
 
+    UpdateState updates_;
+    bool askingInternet_ = false;
+    bool installerLaunched_ = false;
+    bool sessionEnding_ = false;
     std::mutex updateMutex_;
     UpdatePhase updatePhase_ = UpdatePhase::Idle;
     std::wstring updateVersion_;
     std::wstring updateInstallerPath_;
     std::wstring updateError_;
+    std::string updateNotes_;
     uint64_t updateDownloaded_ = 0;
     uint64_t updateTotal_ = 0;
     bool updateUserInitiated_ = false;

@@ -24,7 +24,7 @@
 </p>
 
 <p align="center">
-  <sub>v1.5.0 &nbsp;·&nbsp; Windows 10 / 11 x64 &nbsp;·&nbsp; 118 automated checks &nbsp;·&nbsp; Per-user installer, no admin required &nbsp;·&nbsp; Zero kernel drivers, zero .NET</sub>
+  <sub>v1.6.0 &nbsp;·&nbsp; Windows 10 / 11 x64 &nbsp;·&nbsp; 119 automated checks &nbsp;·&nbsp; Per-user installer, no admin required &nbsp;·&nbsp; Zero kernel drivers, zero .NET</sub>
 </p>
 
 ---
@@ -53,12 +53,12 @@
 
 Get the newest build from **[GitHub Releases](https://github.com/alimul-avro/ByteOn/releases/latest)**. Every release ships an installer, a portable zip and `SHA256SUMS.txt`.
 
-### Installer (recommended) — `ByteOn-1.5.0-win64-setup.exe`
+### Installer (recommended) — `ByteOn-1.6.0-win64-setup.exe`
 
 - Clean per-user Win32 installer: no administrator elevation required.
 - Creates a Start Menu shortcut, offers optional **Start with Windows**, preserves your configuration on upgrade and includes `ByteOnUninstall.exe`.
 
-### Portable — `ByteOn-1.5.0-win64-portable.zip`
+### Portable — `ByteOn-1.6.0-win64-portable.zip`
 
 - Extract anywhere and run `ByteOn.exe`. The zip includes `portable.flag`, so config, profiles, themes and logs stay inside `./data/`.
 
@@ -67,8 +67,8 @@ Get the newest build from **[GitHub Releases](https://github.com/alimul-avro/Byt
 `SHA256SUMS.txt` lists the SHA-256 hashes of both files.
 
 ```powershell
-Get-FileHash .\ByteOn-1.5.0-win64-setup.exe -Algorithm SHA256
-Get-FileHash .\ByteOn-1.5.0-win64-portable.zip -Algorithm SHA256
+Get-FileHash .\ByteOn-1.6.0-win64-setup.exe -Algorithm SHA256
+Get-FileHash .\ByteOn-1.6.0-win64-portable.zip -Algorithm SHA256
 ```
 
 Compare each output with the matching line in `SHA256SUMS.txt`.
@@ -76,6 +76,21 @@ Compare each output with the matching line in `SHA256SUMS.txt`.
 > **Already on v1.0.1?** That release's files were named and stamped `1.0.0` because the version was hardcoded in the build. Use **v1.1.0 or later** for version-correct files and update checks. The built-in GitHub Releases self-updater was introduced in v1.0.1.
 
 **Requirements:** Windows 10 or Windows 11 (x64). No runtime dependencies — native Win32 + Direct2D, zero .NET and zero kernel drivers.
+
+---
+
+## Internet access and updates
+
+ByteOn is private by default. **It makes no connection until you allow it**, and you can turn that off again at any time in **Settings > General**:
+
+| Control | What it does |
+| --- | --- |
+| **Internet Access** | Off: ByteOn never goes online. On: it contacts only GitHub, for updates only. No usage data is sent. |
+| **Update Automatically** | Looks for a new version once a day and installs it when ByteOn closes or starts again. |
+| **Check for Updates** | Looks now, downloads the new version and shows what changed before it installs. |
+
+- Every update must be signed with the project's own key. ByteOn refuses a file that is unsigned, changed or damaged, and keeps the old version when an install fails.
+- Coming from v1.5.0 or older? Its updater installs this version as before. A portable copy needs one last update by hand: replace its files and keep the `data` folder.
 
 ---
 
@@ -110,7 +125,7 @@ ByteOn modernizes [TrafficMonitor](https://github.com/zhongyang219/TrafficMonito
   - Real laptop battery health (`Full Charge / Design × 100`), wear, cycle count, discharge rate, time on battery and event-driven charging history (`battery_history.json`).
 - **Performance-minded.** Bounded `IDWriteTextLayout` and measurement caches, zero-allocation ring-buffer snapshots, dirty-signature frame skipping (skips `BeginDraw` / `UpdateLayeredWindow` when pixels are unchanged), event-driven fullscreen detection, `ERROR_ACCESS_DENIED` PID caching and **Eco / Low-End Mode**.
 - **Collapsible 14-page dashboard.** Starts on **Processes** with a collapsible sidebar (`«`/`»` rail with hover labels): Processes, Overview, Power, CPU, Memory, GPU, Network, Storage, Battery, Taskbar, Floating Monitor, Themes, Settings and About — plus an always-on-top floating monitor, adaptive tray icon, **Start with Windows** and **Start Minimized** (`--minimized`).
-- **Stays current.** The built-in updater checks GitHub Releases in the background, downloads the installer automatically, and asks before installing. Use **Check for Updates** in Settings or About at any time; the update never opens a GitHub page. v1.2.0 added background download and install-ready prompts; v1.3.0 added analyzer tools, startup impact, process tree, top network apps, alert history and quiet hours, tray quick actions, update channel/skip, and settings export/import. v1.4.0 added command-line status/JSON output, per-alert switches, alert CSV export, alert mute, keep awake, remember last page, clean temp on start and config backup. v1.5.0 adds process Copy/Folder actions, F5 refresh, low disk alert, alert sound, daily summary and `--safe-mode`.
+- **Stays current.** Signed updates install in the background if you allow them, with separate switches for internet access and automatic updates. v1.2.0 added background download and install-ready prompts; v1.3.0 added analyzer tools, startup impact, process tree, top network apps, alert history and quiet hours, tray quick actions, update channel/skip, and settings export/import. v1.4.0 added command-line status/JSON output, per-alert switches, alert CSV export, alert mute, keep awake, remember last page, clean temp on start and config backup. v1.5.0 adds process Copy/Folder actions, F5 refresh, low disk alert, alert sound, daily summary and `--safe-mode`. v1.6.0 adds the **Internet Access** switch and signed background updates.
 
 ---
 
@@ -134,8 +149,8 @@ powershell -ExecutionPolicy Bypass -File scripts\package_release.ps1
 | Document | Purpose |
 | --- | --- |
 | [Build Instructions](docs/BUILD_INSTRUCTIONS.md) | Toolchain, build and packaging steps |
-| [GitHub Releases](https://github.com/alimul-avro/ByteOn/releases) | Current release notes (v1.5.0 and newer) and downloads |
-| [v1.5.0 Release Notes](docs/RELEASE_NOTES.md) | In-repo notes for the v1.5.0 feature release |
+| [GitHub Releases](https://github.com/alimul-avro/ByteOn/releases) | Current release notes (v1.6.0 and newer) and downloads |
+| [Release Notes](docs/RELEASE_NOTES.md) | In-repo notes for v1.6.0 and earlier feature releases |
 | [Changelog](CHANGELOG.md) | Complete change history |
 | [TrafficMonitor Audit Report](docs/AUDIT_REPORT.md) | Feature comparison with TrafficMonitor |
 | [Security & Performance Audit](docs/SECURITY_AND_PERFORMANCE_AUDIT.md) | Security and performance review |
