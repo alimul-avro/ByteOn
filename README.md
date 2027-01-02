@@ -13,7 +13,7 @@
   <img src="https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011%20x64-0078D4?style=flat-square&logo=windows11&logoColor=white" alt="Windows 10 and 11 x64">
   <img src="https://img.shields.io/badge/Language-C%2B%2B20%20%2B%20Direct2D-00599C?style=flat-square&logo=cplusplus&logoColor=white" alt="C++20 and Direct2D">
   <img src="https://img.shields.io/badge/Kernel%20Drivers-Zero%20(.sys%20Free)-16A34A?style=flat-square" alt="Zero kernel drivers">
-  <img src="https://img.shields.io/badge/Tests-102%20Passed-22C55E?style=flat-square" alt="102 tests passing">
+  <img src="https://img.shields.io/badge/Tests-119%20Passed-22C55E?style=flat-square" alt="119 checks passing">
   <img src="https://img.shields.io/badge/License-Anti--996%20v1.0-6366F1?style=flat-square" alt="Anti-996 License v1.0">
 </p>
 
@@ -28,6 +28,25 @@
 </p>
 
 ---
+
+<!-- intro:start -->
+## Meet ByteOn
+
+ByteOn shows your PC's vital signs on the taskbar. It is small, native and needs no kernel driver, so it can stay on all day.
+
+<table>
+<tr>
+<td width="33%" valign="top"><strong>Everything at once</strong><br />CPU, memory, GPU, network and storage, with live graphs.</td>
+<td width="33%" valign="top"><strong>Lives on your taskbar</strong><br />A taskbar monitor in four looks, a floating monitor and a tray popover.</td>
+<td width="33%" valign="top"><strong>A task manager that groups</strong><br />End or pause a whole app, and manage startup apps and services.</td>
+</tr>
+<tr>
+<td width="33%" valign="top"><strong>See the watts</strong><br />Live power use from sensors your PC already has, recorded to CSV if you want.</td>
+<td width="33%" valign="top"><strong>Find what fills your drive</strong><br />A size tree shows the biggest folders first.</td>
+<td width="33%" valign="top"><strong>Private, and up to date</strong><br />One switch turns internet access on or off. Signed updates can install by themselves.</td>
+</tr>
+</table>
+<!-- intro:end -->
 
 <!-- tour:start (made from the release notes and the tour on alimul-avro.github.io, so edit it there) -->
 ## Guided tour
