@@ -1,0 +1,15 @@
+{
+  "description": "Live CPU, memory, GPU, network and power readings on the Windows taskbar, plus a grouped task manager.",
+  "tagline": "Your PC’s vital signs, right on the taskbar.",
+  "tags": [
+    "C++20",
+    "Direct2D",
+    "Win32"
+  ],
+  "logo": "branding/png/byteon-icon-128.png",
+  "colors": [
+    "#1187b8",
+    "#0b1326"
+  ],
+  "pc": ".github/website/pc.webp"
+}
