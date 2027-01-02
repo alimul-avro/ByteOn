@@ -1,0 +1,22 @@
+{
+ "tag": "v1.5.0",
+ "day": "2026-12-27T13:39:44Z",
+ "notes": [],
+ "files": [
+  {
+   "name": "ByteOn-1.5.0-win64-portable.zip",
+   "url": "https://github.com/alimul-avro/ByteOn/releases/download/v1.5.0/ByteOn-1.5.0-win64-portable.zip",
+   "size": 843811
+  },
+  {
+   "name": "ByteOn-1.5.0-win64-setup.exe",
+   "url": "https://github.com/alimul-avro/ByteOn/releases/download/v1.5.0/ByteOn-1.5.0-win64-setup.exe",
+   "size": 905728
+  },
+  {
+   "name": "SHA256SUMS.txt",
+   "url": "https://github.com/alimul-avro/ByteOn/releases/download/v1.5.0/SHA256SUMS.txt",
+   "size": 273
+  }
+ ]
+}
