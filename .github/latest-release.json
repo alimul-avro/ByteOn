@@ -1,22 +1,28 @@
 {
- "tag": "v1.5.0",
- "day": "2026-12-27T13:39:44Z",
- "notes": [],
+ "tag": "v1.6.0",
+ "day": "2027-01-02T10:41:21Z",
+ "notes": [
+  "Internet Access switch. ByteOn makes no connection until you allow it, and you can turn it off again in Settings > General. It contacts only GitHub, for updates only.",
+  "Update Automatically. If you allow it, ByteOn looks for a new version once a day and installs it when it closes, or at its next start after Windows was shut down. Your settings stay as they are.",
+  "Signed updates. ByteOn installs an update only when it is signed with the project's own key, and keeps the old version if anything goes wrong.",
+  "Portable copies now update in place too. Coming from v1.5.0 or older, a portable copy needs this one update by hand: replace its files and keep the data folder.",
+  "Fixed: updating no longer turns off Start with Windows."
+ ],
  "files": [
   {
-   "name": "ByteOn-1.5.0-win64-portable.zip",
-   "url": "https://github.com/alimul-avro/ByteOn/releases/download/v1.5.0/ByteOn-1.5.0-win64-portable.zip",
-   "size": 843811
+   "name": "ByteOn-1.6.0-win64-portable.zip",
+   "url": "https://github.com/alimul-avro/ByteOn/releases/download/v1.6.0/ByteOn-1.6.0-win64-portable.zip",
+   "size": 858525
   },
   {
-   "name": "ByteOn-1.5.0-win64-setup.exe",
-   "url": "https://github.com/alimul-avro/ByteOn/releases/download/v1.5.0/ByteOn-1.5.0-win64-setup.exe",
-   "size": 905728
+   "name": "ByteOn-1.6.0-win64-setup.exe",
+   "url": "https://github.com/alimul-avro/ByteOn/releases/download/v1.6.0/ByteOn-1.6.0-win64-setup.exe",
+   "size": 970752
   },
   {
    "name": "SHA256SUMS.txt",
-   "url": "https://github.com/alimul-avro/ByteOn/releases/download/v1.5.0/SHA256SUMS.txt",
-   "size": 273
+   "url": "https://github.com/alimul-avro/ByteOn/releases/download/v1.6.0/SHA256SUMS.txt",
+   "size": 292
   }
  ]
 }

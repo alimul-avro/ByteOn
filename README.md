@@ -49,6 +49,16 @@ ByteOn shows your PC's vital signs on the taskbar. It is small, native and needs
 <!-- intro:end -->
 
 <!-- tour:start (made from the release notes and the tour on alimul-avro.github.io, so edit it there) -->
+## What's new in v1.6.0
+
+- **Internet Access switch.** ByteOn makes no connection until you allow it, and you can turn it off again in **Settings > General**. It contacts only GitHub, for updates only.
+- **Update Automatically.** If you allow it, ByteOn looks for a new version once a day and installs it when it closes, or at its next start after Windows was shut down. Your settings stay as they are.
+- **Signed updates.** ByteOn installs an update only when it is signed with the project's own key, and keeps the old version if anything goes wrong.
+- Portable copies now update in place too. Coming from v1.5.0 or older, a portable copy needs this one update by hand: replace its files and keep the `data` folder.
+- Fixed: updating no longer turns off **Start with Windows**.
+
+[Full release notes](https://github.com/alimul-avro/ByteOn/releases/tag/v1.6.0)
+
 ## Guided tour
 
 Your PC’s vital signs, right on the taskbar. **[Take the interactive tour](https://alimul-avro.github.io/projects/byteon/)**
