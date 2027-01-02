@@ -29,6 +29,60 @@
 
 ---
 
+<!-- tour:start (made from the release notes and the tour on alimul-avro.github.io, so edit it there) -->
+## Guided tour
+
+Your PC’s vital signs, right on the taskbar. **[Take the interactive tour](https://alimul-avro.github.io/projects/byteon/)**
+
+<table>
+<tr>
+<td width="50%" valign="top">
+<a href="https://alimul-avro.github.io/projects/byteon/"><img src="https://alimul-avro.github.io/home/img/tour/byteon-1-s.webp" width="100%" alt="ByteOn: Everything at once" /></a>
+<p><strong>Everything at once.</strong> CPU, memory, GPU, network and storage, with live graphs.</p>
+</td>
+<td width="50%" valign="top">
+<a href="https://alimul-avro.github.io/projects/byteon/"><img src="https://alimul-avro.github.io/home/img/tour/byteon-2-s.webp" width="100%" alt="ByteOn: Lives on your taskbar" /></a>
+<p><strong>Lives on your taskbar.</strong> Four looks for the taskbar monitor, for dark and light desktops.</p>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<a href="https://alimul-avro.github.io/projects/byteon/"><img src="https://alimul-avro.github.io/home/img/tour/byteon-3-s.webp" width="100%" alt="ByteOn: A task manager that groups" /></a>
+<p><strong>A task manager that groups.</strong> Processes are grouped by app, so you can end or pause a whole app.</p>
+</td>
+<td width="50%" valign="top">
+<a href="https://alimul-avro.github.io/projects/byteon/"><img src="https://alimul-avro.github.io/home/img/tour/byteon-4-s.webp" width="100%" alt="ByteOn: See the watts" /></a>
+<p><strong>See the watts.</strong> Live power use from sensors your PC already has, recorded to CSV if you want.</p>
+</td>
+</tr>
+</table>
+
+<details>
+<summary><b>See the other 3 steps</b></summary>
+
+<table>
+<tr>
+<td width="50%" valign="top">
+<a href="https://alimul-avro.github.io/projects/byteon/"><img src="https://alimul-avro.github.io/home/img/tour/byteon-5-s.webp" width="100%" alt="ByteOn: Find what fills your drive" /></a>
+<p><strong>Find what fills your drive.</strong> A size tree shows the biggest folders first.</p>
+</td>
+<td width="50%" valign="top">
+<a href="https://alimul-avro.github.io/projects/byteon/"><img src="https://alimul-avro.github.io/home/img/tour/byteon-6-s.webp" width="100%" alt="ByteOn: 27 themes, or your own" /></a>
+<p><strong>27 themes, or your own.</strong> Pick a preset or build a theme with exact colours.</p>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<a href="https://alimul-avro.github.io/projects/byteon/"><img src="https://alimul-avro.github.io/home/img/tour/byteon-7-s.webp" width="100%" alt="ByteOn: Tune it with a live preview" /></a>
+<p><strong>Tune it with a live preview.</strong> Change layout, spacing and fonts, and see the taskbar update.</p>
+</td>
+<td width="50%"></td>
+</tr>
+</table>
+
+</details>
+<!-- tour:end -->
+
 ## Screenshots — from the running app
 
 | System overview | Processes — grouped Task Manager |
